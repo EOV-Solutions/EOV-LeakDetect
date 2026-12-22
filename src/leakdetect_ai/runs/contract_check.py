@@ -69,6 +69,22 @@ def check(con, company: str) -> list[tuple[str, str]]:
         st = con.execute("SELECT data_status, insufficient_reason FROM ai.dma_status WHERE company_id = %s AND dma_id = %s",
                          (company, dma)).fetchone()
         add(st is not None and st[0] == "OK", f"{name}: tình trạng {st}", "CHÚ Ý")
+        n, late = con.execute(f"SELECT count(*), max(period_end) FROM ai.period_summary WHERE company_id = %s AND {col} = %s"
+                              " AND quantity = 'flow'",
+                              (company, key)).fetchone()
+        add(n > 0, f"{name}: {n} dòng theo khung giờ, tới {late}")
+    n = one("SELECT count(*) FROM ai.period_summary WHERE company_id = %s AND ((status IN ('NORMAL', 'HIGH', 'LOW')"
+            " AND (value IS NULL OR normal IS NULL OR lower IS NULL OR upper IS NULL))"
+            " OR (status = 'INSUFFICIENT' AND value IS NOT NULL AND normal IS NOT NULL)"
+            " OR (status = 'EXCLUDED') <> (note IS NOT NULL))", company)
+    add(n == 0, f"ô trống trong ai.period_summary đúng quy ước ({n} dòng sai)")
+    n = one("SELECT count(*) FROM ai.normal_profile WHERE company_id = %s AND period_name IS NULL", company)
+    add(n == 0, f"ai.normal_profile có tên khung giờ ({n} dòng thiếu)")
+    lack = [r[0] for r in con.execute(
+        "SELECT DISTINCT meter_code FROM ai.series s WHERE company_id = %s AND quantity = 'pressure' AND NOT EXISTS (SELECT 1"
+        " FROM ai.period_summary p WHERE p.company_id = s.company_id AND p.meter_code = s.meter_code"
+        " AND p.quantity = 'pressure')", (company,))]
+    add(not lack, "áp lực có bảng theo khung giờ" + (f", thiếu {', '.join(lack)}" if lack else ""))
     known = [m[0] for m in maps]
     n = one("SELECT count(DISTINCT dma_id) FROM ai.event_version WHERE company_id = %s AND NOT dma_id::text = ANY(%s)", company, known)
     add(n == 0, f"mọi sự kiện thuộc DMA có trong app ({n} DMA lạ)")

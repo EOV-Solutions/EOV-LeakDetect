@@ -9,6 +9,7 @@ Phần AI của EOV LeakDetect, triển khai Hà Nội (Hawacom, dữ liệu eKM
 | Đọc kết quả AI, nối BE với AI (đội app) | [docs/app/GUI-DOI-APP.md](docs/app/GUI-DOI-APP.md) |
 | Hợp đồng AI – App 1.1 | [docs/app/hop-dong-ai-app-v1.md](docs/app/hop-dong-ai-app-v1.md) |
 | Chạy, triển khai, chạy lại quá khứ | [docs/van-hanh/chay-san-pham-ai.md](docs/van-hanh/chay-san-pham-ai.md) |
+| Mô hình Chronos-2: chạy song song, cách bật | [docs/van-hanh/duong-binh-thuong-bang-mo-hinh.md](docs/van-hanh/duong-binh-thuong-bang-mo-hinh.md) |
 | Vì sao chọn dải và luật này | [docs/phan-tich/](docs/phan-tich/) (bước 1 đến 3.4) |
 
 ## Cấu trúc
@@ -19,6 +20,7 @@ Phần AI của EOV LeakDetect, triển khai Hà Nội (Hawacom, dữ liệu eKM
 │   │   ├── method_spec.py      phương pháp và mọi tham số (ghi vào ai.method)
 │   │   ├── normal_band.py      dải 15 phút (2b_res), dải đêm (2a), ngưỡng cố định
 │   │   ├── series_engine.py    chuỗi đồng hồ, lưu lượng ròng DMA, dải theo ngày
+│   │   ├── model_line.py       đường bình thường lấy từ dự báo của mô hình
 │   │   ├── data_quality.py     lỗi số đo và mất áp từ nguồn (bước 3.3)
 │   │   ├── event_rules.py      luật đêm và luật 15 phút (bước 3.1, 3.2)
 │   │   └── event_lifecycle.py  vòng đời sự kiện (bước 3.4)
@@ -27,7 +29,9 @@ Phần AI của EOV LeakDetect, triển khai Hà Nội (Hawacom, dữ liệu eKM
 │   │   ├── run_pipeline.py     tính, ghi ai.* và seq trong một giao dịch
 │   │   ├── run_coordinator.py  nhận lời báo: không chạy chồng, gộp, gửi lại an toàn
 │   │   ├── replay.py           chạy lại quá khứ, mỗi 15 phút một lời báo
-│   │   └── contract_check.py   kiểm app và ai còn khớp nhau không
+│   │   ├── contract_check.py   kiểm app và ai còn khớp nhau không
+│   │   ├── daily_forecast.py   dự báo hằng đêm bằng Chronos-2, TimesFM (GPU)
+│   │   └── compare_normal_lines.py  so đường bình thường của mô hình với cách đang dùng
 │   ├── service/        service_api.py (notify, health), be_client.py (báo BE đã chạy xong)
 │   ├── ingest/         lấy số đo eKMap, nạp vào app_dev
 │   ├── dev/            chỉ khi phát triển: BE giả, live_feed, so dải với bản phân tích

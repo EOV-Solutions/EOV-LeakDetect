@@ -15,7 +15,8 @@ from leakdetect_ai.settings import DATA, ROOT, env
 MIGRATIONS = sorted((ROOT / "db" / "migrations").glob("*.sql"))
 STUB = ROOT / "db" / "dev_stub"
 DEV_STUB = [STUB / "app_dev.sql", STUB / "seed_hanoi_meter_dma.sql", STUB / "seed_hanoi_op_logs.sql", STUB / "fake_be.sql"]
-AI_TABLES = ["ai.event_version", "ai.series", "ai.dma_status", "ai.normal_profile", "ai.run", "ai.seq_counter", "ai.method", "ai.event_state"]
+AI_TABLES = ["ai.event_version", "ai.series", "ai.dma_status", "ai.normal_profile", "ai.run", "ai.seq_counter", "ai.method", "ai.event_state",
+             "ai.model_forecast", "ai.period_summary"]
 
 
 def maintenance_flag() -> Path:

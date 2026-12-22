@@ -10,6 +10,7 @@ os.environ["AI_DB_NAME"] = "leakdetect_test"
 os.environ["AI_APP_SCHEMA"] = "app_dev"
 os.environ["BE_RUN_FINISHED_URL"] = ""
 os.environ["AI_API_KEY"] = "test-key"
+os.environ["AI_NORMAL_15M"] = ""
 
 from leakdetect_ai import admin  # noqa: E402
 from leakdetect_ai.db import connect  # noqa: E402

@@ -15,10 +15,11 @@ OPEN = ("ONGOING", "CLOSE_SUGGESTED")
 IMMEDIATE = ("kind", "status", "urgent", "trend", "stream", "detected_by", "confidence", "confidence_reasons",
              "severity_reasons", "op_log_overlap", "meter_codes", "data_basis")
 NUMBERS = ("excess_m3h", "lost_m3", "started_at_est", "note")
-AUTO_NOTES = ("Lưu lượng đêm cao", "Lưu lượng 15 phút cao", "Lưu lượng hiện không cao")
-FAULT_VI = {"GAP": "Thiếu số dài", "STUCK": "Số đứng", "NEGATIVE": "Số âm ở đồng hồ một chiều",
-            "ZERO": "Lưu lượng về 0 bất thường", "SPIKE": "Số nhảy vọt", "P_ALONE": "Cảm biến áp lực lỗi"}
-RETRACT_DATA = "Rút lại: bất thường do số đo lỗi, số về muộn hoặc mất áp từ nguồn"
+AUTO_NOTES = ("Lưu lượng ban đêm cao", "Lưu lượng cao hơn", "Lưu lượng hiện không cao",
+              "Lưu lượng đêm cao", "Lưu lượng 15 phút cao")          # the last two: wording before rules2
+FAULT_VI = {"GAP": "mất tín hiệu", "STUCK": "gửi số không đổi", "NEGATIVE": "gửi số âm",
+            "ZERO": "báo lưu lượng về 0 bất thường", "SPIKE": "có số tăng vọt nhất thời", "P_ALONE": "có cảm biến áp lực lỗi"}
+RETRACT_DATA = "Rút lại: bất thường do số đo lỗi, số về muộn hoặc áp lực giảm do nguồn cấp"
 
 
 @dataclass
@@ -143,7 +144,7 @@ class Lifecycle:
                         n = self.d.histN
                         high = n["above"][(n.index + pd.Timedelta(hours=self.nh) > r.repaired_at) & n["evaluable"]].iloc[:k]
                     if len(high) >= k and high.astype(bool).all():
-                        s = dict(e, note=f"Đã sửa lúc {r.repaired_at:%H:%M %d/%m} nhưng lưu lượng đêm chưa giảm về mức trước sự kiện")
+                        s = dict(e, note=f"Đã sửa lúc {r.repaired_at:%H:%M %d/%m} nhưng lưu lượng ban đêm chưa giảm về mức trước đó")
                         self.emit(s, "NOT_REDUCED_AFTER_REPAIR")
                         self.d.reasons_seen.setdefault(e["event_code"], set()).add("NOT_REDUCED_AFTER_REPAIR")
 
@@ -190,7 +191,7 @@ class Lifecycle:
                     self.d.merged_refs.add(e["event_code"])
                 continue
             s = dict(e, status="ONGOING", retracted_at=None, op_log_overlap=[],
-                     note="Nghi rò trở lại: nhật ký vận hành trùng giờ đã bị huỷ")
+                     note="Nghi rò rỉ trở lại: nhật ký vận hành trùng giờ đã bị huỷ")
             self.emit(s, "UNRETRACTED")
 
     def _known_at(self, op_id: str) -> pd.Timestamp:
@@ -287,7 +288,8 @@ class Lifecycle:
             if self.oplog_ids_overlapping(a, b):
                 continue
             s = self.base_snapshot(a, "DAY15", ["SUPPLY_PRESSURE"], kind="EXPLAINED")
-            s.update(note=f"Áp lực cả vùng tụt từ {a:%H:%M %d/%m}: sự cố nguồn cấp, không phải rò")
+            s.update(note=f"Áp lực giảm ở nhiều đồng hồ tổng cùng lúc, từ {a:%H:%M %d/%m}. Nhiều khả năng do nguồn cấp, "
+                          "không tính là nghi rò rỉ")
             if not ongoing:
                 s.update(status="ENDED", ended_at=b)
             self.emit(s, "NEW")
@@ -314,7 +316,7 @@ class Lifecycle:
                                                     t.last_ts > o["close_suggested_at"] for t in mine):
             s.update(status="ONGOING", close_suggested_at=None)
             s = self.refresh(s, mine)
-            s["note"] = "Bất thường quay lại sau khi đề xuất đóng"
+            s["note"] = "Lưu lượng tăng trở lại sau khi đề xuất đóng"
             self.emit(s, "RESUMED")
             return
         s = self.refresh(s, mine)
@@ -350,18 +352,18 @@ class Lifecycle:
             last = med[med.index > pd.Timestamp(st.get("resumed_night", st["opened_night"]))].iloc[-k:]
             if len(last) == k and (last <= low).all() and quiet15:
                 s.update(status="CLOSE_SUGGESTED", close_suggested_at=self.as_of,
-                         note="Lưu lượng đêm đã giảm gần hết mức đã tăng")
+                         note="Lưu lượng ban đêm đã giảm gần hết phần đã tăng")
                 self.state[code] = {**st, "suggest_night": last.index[-1].isoformat()}
                 return "CLOSE_SUGGESTED"
             return None
         after = med[med.index > pd.Timestamp(st.get("suggest_night", st["opened_night"]))]
         if len(after) and after.iloc[-1] > high:
-            s.update(status="ONGOING", close_suggested_at=None, note="Lưu lượng đêm tăng lại sau khi đề xuất đóng")
+            s.update(status="ONGOING", close_suggested_at=None, note="Lưu lượng ban đêm tăng trở lại sau khi đề xuất đóng")
             self.state[code] = {**st, "resumed_night": after.index[-1].isoformat()}
             return "RESUMED"
         if len(after) >= lp["end_after_nights"] and float(x.iloc[-lp["end_median_nights"]:].median()) <= low:
             s.update(status="ENDED", ended_at=self.as_of,
-                     note=f"Lưu lượng đêm đã về mức trước sự kiện {lp['end_median_nights']} đêm")
+                     note=f"Lưu lượng ban đêm đã về mức trước đó {lp['end_median_nights']} đêm")
             return "ENDED"
         return None
 
@@ -377,10 +379,10 @@ class Lifecycle:
         good = int(((n.index + nh >= last_bad) & ~up).sum())
         if s["status"] == "ONGOING" and good >= self.lp["day15_only_nights"] and quiet15:
             s.update(status="CLOSE_SUGGESTED", close_suggested_at=self.as_of,
-                     note="Lưu lượng 15 phút và lưu lượng đêm đã về dải bình thường")
+                     note="Lưu lượng đã trở về khoảng bình thường")
             return "CLOSE_SUGGESTED"
         if s["status"] == "CLOSE_SUGGESTED" and good >= self.lp["day15_only_end_nights"]:
-            s.update(status="ENDED", ended_at=self.as_of, note=f"Bình thường {good} đêm liền")
+            s.update(status="ENDED", ended_at=self.as_of, note=f"Lưu lượng bình thường {good} đêm liên tục")
             return "ENDED"
         return None
 
@@ -462,10 +464,10 @@ class Lifecycle:
             night = s["stream"] in ("NIGHT", "BOTH")
             since = f"đêm {start:%d/%m}" if night else f"{start:%H:%M %d/%m}"
             if s["excess_m3h"] > 0:
-                what = "Lưu lượng đêm" if night else "Lưu lượng 15 phút"
-                s["note"] = f"{what} cao hơn bình thường {_fmt(s['excess_m3h'])} m³/h từ {since}"
+                what = "Lưu lượng ban đêm" if night else "Lưu lượng"
+                s["note"] = f"{what} cao hơn mức bình thường {_fmt(s['excess_m3h'])} m³/h, từ {since}"
             else:
-                s["note"] = f"Lưu lượng hiện không cao hơn bình thường; nghi rò từ {since}, chờ đêm tới để kiểm"
+                s["note"] = f"Lưu lượng hiện không cao hơn mức bình thường. Nghi rò rỉ từ {since}, chờ số của đêm tới"
         return s
 
     def day15_severity(self, t: Trigger) -> set:
@@ -511,7 +513,7 @@ class Lifecycle:
                 continue
             s = self.base_snapshot(flt.start, "DAY15", ["DATA_RULE"], kind="DATA_ERROR")
             s.update(meter_codes=[flt.meter_code], confidence="MEDIUM",
-                     note=f"{FAULT_VI[flt.kind]} ở đồng hồ {flt.meter_code} từ {flt.start:%H:%M %d/%m}")
+                     note=f"Đồng hồ tổng {flt.meter_code} {FAULT_VI[flt.kind]} từ {flt.start:%H:%M %d/%m}")
             if not flt.ongoing:
                 s.update(status="ENDED", ended_at=flt.end)
             self.state[s["event_code"]] = {"quantity": flt.quantity}

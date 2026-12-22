@@ -5,7 +5,9 @@ they are the research picks of 21/12/2026 (docs/phan-tich/buoc-2-1 … buoc-3-4)
 """
 import json
 
-METHOD_VERSION = "hn-2026.12.22-rules1"
+from leakdetect_ai.settings import env
+
+METHOD_VERSION = "hn-2026.12.22-rules4"
 
 PARAMS: dict = {
     "learning": {
@@ -19,22 +21,37 @@ PARAMS: dict = {
     "normal_15m": {
         "model": "2b_res",             # normal: median of slots k±1 of same-type days; σ: leave-one-day-out errors
         "slot_halfwidth": 1,
-        "same_day_type_min": 3,        # < 3 same-type days in window → all days
+        "same_day_type_min": 2,        # fewer same-type days in window → all days. 2: any 7 clean days in a row hold a
+                                       # whole weekend, so a new DMA never judges a Saturday by its weekdays
+        "same_day_type_sure": 3,       # with fewer, the leak rule also needs the flow above the all-days line
         "exact_slot_meters": ["81087"],  # supply-scheduled (34-DMA1): exact slot, all days
         "floor_frac": 0.03,
-        "periods": [[1, 5], [5, 9], [9, 17], [17, 22], [22, 1]],  # σ pooled per period of the day (all series, as bước 2.2)
+        # σ is pooled per period of the day (profile_periods of the meter), then ramps from one period to the next over
+        # ± this many frames: water use changes gradually, a step would judge 04:45 and 05:00 very differently
+        "sigma_ramp_frames": 4,
+        "never_negative_from": -0.05,  # a flow that never went below this gets no band limit below 0; pressure never does
         "z": {"flow": 3.2, "pressure": 2.1},
+        "flow_source": "2b_res",       # or a model of ai.model_forecast; days without a usable forecast fall back to 2b
+        # sigma_scale: the model's own q10–q90 band, scaled so DAY15_K4M4 alerts as often as with 2b (Huế, 76 meters)
+        "model_line": {"max_age_days": 2, "sigma_scale": 0.84},
     },
     "normal_night": {"model": "2a_mad", "floor_frac": 0.03, "z": 3.0},
     # comparison line only (fixed_lower/upper), never used for is_anomaly: median of the window's values ± z·σ
     "fixed_threshold": {"z": 2.0, "floor_frac": 0.03},
-    # period label of each slot in ai.normal_profile; meter series by meter_code, else "default"
+    # periods of the day: σ of the band, ai.normal_profile, ai.period_summary; meter series by meter_code, else "default"
     "profile_periods": {
         "default": [["01:00", "05:00", "NIGHT"], ["05:00", "09:00", "MORNING_PEAK"], ["09:00", "17:00", "DAY"],
                     ["17:00", "22:00", "EVENING_PEAK"], ["22:00", "01:00", "LATE"]],
         "81087": [["22:15", "06:15", "NIGHT"], ["06:15", "10:15", "MORNING_PEAK"], ["10:15", "16:15", "DAY"],
                   ["16:15", "22:15", "EVENING_PEAK"]],          # 34-DMA1 supply schedule steps
     },
+    # the app's wording: day 05–17 and night 17–05, each with one peak inside
+    "period_names": {
+        "default": {"NIGHT": "Ban đêm", "MORNING_PEAK": "Cao điểm ngày", "DAY": "Ban ngày", "EVENING_PEAK": "Cao điểm đêm",
+                    "LATE": "Ban đêm"},
+    },
+    # ai.period_summary, display only: band of the period mean = normal ± z·σ; below min_coverage of the frames → no verdict
+    "period_summary": {"z": {"flow": 3.0, "pressure": 2.1}, "floor_frac": 0.03, "min_coverage": 0.75},
     "pressure_display_only": ["81087"],   # BD75 pressure: series and band shown, never used for events/urgent/faults
     # bước 3.1: Mann–Whitney, last 7 valid nights higher than the 28 before them
     "night_rule": {"alpha": 0.01, "recent": 7, "before": 28, "before_min": 7, "onset_nights": 21, "floor_frac": 0.03,
@@ -68,21 +85,33 @@ PARAMS: dict = {
     "run": {"recheck_days": 3, "eval_nights": 12, "detect_budget_s": 300},
 }
 
+MODEL_LINES = {"chronos2": "Chronos-2"}
+
+
+def with_flow_source(source: str) -> tuple[str, dict, str]:
+    """(method_version, params, description) with the 15-min flow line taken from `source` (AI_NORMAL_15M in .env)."""
+    if source == "2b_res":
+        return METHOD_VERSION, PARAMS, DESCRIPTION
+    if source not in MODEL_LINES:
+        raise ValueError(f"AI_NORMAL_15M={source}: expected 2b_res or {', '.join(MODEL_LINES)}")
+    p = dict(PARAMS, normal_15m=dict(PARAMS["normal_15m"], flow_source=source))
+    return (f"{METHOD_VERSION}-{source}", p, f"Đường bình thường lưu lượng 15 phút do mô hình {MODEL_LINES[source]} dự báo mỗi "
+            f"ngày; ngày không có dự báo thì dùng 2b_res. " + DESCRIPTION)
+
+
 RULES = [
-    {"code": "NIGHT_MW", "name_vi": "Lưu lượng đêm tăng",
-     "description_vi": "Lưu lượng đêm (trung vị 01–05 h) của 7 đêm gần nhất cao hơn rõ rệt so với tối đa 28 đêm trước đó "
-                       "(kiểm định Mann–Whitney)."},
-    {"code": "DAY15_K4M4", "name_vi": "Lưu lượng cao liền 1 giờ",
-     "description_vi": "Bốn khung 15 phút liền nhau đều cao hơn hẳn mức bình thường của khung giờ đó."},
+    {"code": "NIGHT_MW", "name_vi": "Lưu lượng ban đêm tăng kéo dài",
+     "description_vi": "Lưu lượng ban đêm của 7 đêm gần nhất cao hơn rõ rệt so với các đêm trước đó."},
+    {"code": "DAY15_K4M4", "name_vi": "Lưu lượng cao liên tục 1 giờ",
+     "description_vi": "Lưu lượng cao hơn hẳn mức bình thường của giờ đó, liên tục trong 1 giờ."},
     {"code": "URGENT_PRESSURE", "name_vi": "Áp lực giảm cùng lúc",
-     "description_vi": "Lưu lượng cao liền 1 giờ kèm áp lực ở đồng hồ vào giảm, không phải tụt áp cả vùng."},
-    {"code": "SUPPLY_PRESSURE", "name_vi": "Mất áp từ nguồn",
-     "description_vi": "Áp lực của nhiều đồng hồ cùng mạng tụt dưới một nửa mức thường trong cùng lúc, kể cả thời gian "
-                       "nước nạp lại sau đó."},
-    {"code": "OPLOG_EXPLAINED", "name_vi": "Trùng nhật ký vận hành",
-     "description_vi": "Bất thường nằm trong giờ một thao tác có ghi nhật ký vận hành."},
+     "description_vi": "Lưu lượng cao liên tục 1 giờ, đồng thời áp lực tại đồng hồ vào giảm."},
+    {"code": "SUPPLY_PRESSURE", "name_vi": "Áp lực giảm do nguồn cấp",
+     "description_vi": "Áp lực giảm mạnh ở nhiều đồng hồ tổng cùng lúc, tính cả thời gian nước đầy lại sau đó."},
+    {"code": "OPLOG_EXPLAINED", "name_vi": "Trùng thao tác vận hành",
+     "description_vi": "Lưu lượng bất thường trong giờ có thao tác ghi ở nhật ký vận hành."},
     {"code": "DATA_RULE", "name_vi": "Lỗi số đo",
-     "description_vi": "Số đứng, về 0 bất thường, nhảy vọt một khung, số âm ở đồng hồ một chiều, thiếu số từ 1 giờ, "
+     "description_vi": "Đồng hồ mất tín hiệu từ 1 giờ, số không đổi, về 0 bất thường, tăng vọt nhất thời, số âm, "
                        "hoặc cảm biến áp lực lỗi."},
 ]
 
@@ -92,13 +121,14 @@ DESCRIPTION = ("Dải bình thường 2b_res (15 phút, z lưu lượng 3,2, áp
 
 def ensure_current(con, company_id: str) -> tuple[str, dict]:
     """Register METHOD_VERSION for the company (idempotent) and make it current."""
+    version, params, description = with_flow_source(env("AI_NORMAL_15M", "") or "2b_res")
     row = con.execute("SELECT method_version, params FROM ai.method WHERE company_id = %s AND is_current",
                       (company_id,)).fetchone()
-    if row and row[0] == METHOD_VERSION:
+    if row and row[0] == version:
         return row[0], row[1]
     con.execute("UPDATE ai.method SET is_current = false WHERE company_id = %s AND is_current", (company_id,))
     con.execute("INSERT INTO ai.method (company_id, method_version, is_current, description, params, rules)"
                 " VALUES (%s, %s, true, %s, %s, %s) ON CONFLICT (company_id, method_version)"
                 " DO UPDATE SET is_current = true",
-                (company_id, METHOD_VERSION, DESCRIPTION, json.dumps(PARAMS), json.dumps(RULES, ensure_ascii=False)))
-    return METHOD_VERSION, PARAMS
+                (company_id, version, description, json.dumps(params), json.dumps(RULES, ensure_ascii=False)))
+    return version, params

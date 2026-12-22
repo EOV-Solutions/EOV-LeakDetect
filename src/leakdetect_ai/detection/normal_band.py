@@ -5,7 +5,9 @@ A night model maps (past valid night values) → (normal, sigma). Band = normal 
 """
 from __future__ import annotations
 
+import json
 import warnings
+from functools import lru_cache
 from typing import Callable
 
 import numpy as np
@@ -25,25 +27,15 @@ def _nanmedian(a: np.ndarray, axis=None):
         return np.nanmedian(a, axis=axis)
 
 
-def slot_period(periods: list[list[int]]) -> np.ndarray:
-    """96 slots → index of their period of the day ([start_hour, end_hour), may wrap midnight)."""
-    out = np.full(96, -1)
-    for i, (a, b) in enumerate(periods):
-        hours = range(a, b) if a < b else [*range(a, 24), *range(0, b)]
-        for h in hours:
-            out[h * 4:h * 4 + 4] = i
-    return out
-
-
 def _stack(a: np.ndarray, halfwidth: int) -> np.ndarray:
     """days × 96 → days × 96 × (2h+1): slot k with its neighbours k±1…, wrapping midnight."""
     return np.stack([np.roll(a, -o, axis=1) for o in range(-halfwidth, halfwidth + 1)], axis=2)
 
 
 def band_2b_res(mat: np.ndarray, days: pd.DatetimeIndex, D: pd.Timestamp, p: dict, exact: bool):
-    """Normal 2b (returns normal, sigma, day_type): median of slots k±1 over same-type days (weekend = Sat/Sun) if ≥ 3 such days, else all days.
+    """Normal 2b (returns normal, sigma, day_type): median of slots k±1 over same-type days (weekend = Sat/Sun) if enough such days, else all days.
     Exact-slot series (supply schedule): slot k only, all days. σ per period of the day = MAD of the
-    leave-one-day-out errors of that normal over the window, floor floor_frac·|normal|."""
+    leave-one-day-out errors of that normal over the window, ramped between periods, floor floor_frac·|normal|."""
     a, day_type = mat, "ALL"
     if not exact:
         same = (days.dayofweek >= 5) == (D.dayofweek >= 5)
@@ -56,11 +48,26 @@ def band_2b_res(mat: np.ndarray, days: pd.DatetimeIndex, D: pd.Timestamp, p: dic
     for i in range(n):
         others = np.delete(st, i, axis=0).transpose(1, 0, 2).reshape(96, -1)
         res[i] = a[i] - _nanmedian(others, axis=1)
-    sp = slot_period(p["periods"])
+    sp = slot_labels(p["periods"])
     sig = np.full(96, np.nan)
-    for k in np.unique(sp):
+    for k in set(sp):
         sig[sp == k] = mad_sigma(res[:, sp == k].ravel())
+    h = p["sigma_ramp_frames"]
+    sig = np.mean([np.roll(sig, o) for o in range(-h, h + 1)], axis=0)
     return normal, np.fmax(sig, p["floor_frac"] * np.abs(normal)), day_type
+
+
+@lru_cache(maxsize=512)      # the learned days of a day rarely change between the 15-min runs of that day
+def _cached(model: str, raw: bytes, days: tuple, D: pd.Timestamp, p: str, exact: bool):
+    out = MODELS_15M[model](np.frombuffer(raw).reshape(-1, 96), pd.DatetimeIndex(days), D, json.loads(p), exact)
+    for a in out[:2]:
+        a.flags.writeable = False          # shared by every caller
+    return out
+
+
+def band_15m(mat: np.ndarray, days: pd.DatetimeIndex, D: pd.Timestamp, p: dict, exact: bool):
+    """The 15-min model named in p["model"]: (normal, sigma, day_type)."""
+    return _cached(p["model"], np.ascontiguousarray(mat, dtype=float).tobytes(), tuple(days), D, json.dumps(p, sort_keys=True), exact)
 
 
 def fixed_level(mat: np.ndarray, floor_frac: float) -> tuple[float, float]:

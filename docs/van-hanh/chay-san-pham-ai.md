@@ -11,26 +11,30 @@ Ngày: 22/12/2026. Theo hợp đồng AI – App bản 1.1 ([hợp đồng](../a
 | `ai.series` | Mọi đồng hồ (lưu lượng, áp lực) và DMA có nhiều đồng hồ (lưu lượng ròng). Khung 15 phút và đêm |
 | Ba đường trên biểu đồ | `value`; `normal`, `lower`, `upper` (học từ dữ liệu); `fixed_lower`, `fixed_upper` (ngưỡng cố định, chỉ để so) |
 | `ai.normal_profile` | Dải của ngày theo từng khung 15 phút, loại ngày, giai đoạn trong ngày |
+| `ai.period_summary` | Mỗi khung giờ của mỗi ngày một dòng: bình thường, khoảng bình thường, thực tế, đánh giá. Lưu lượng và áp lực, chỉ để hiển thị (`detection/period_summary.py`) |
 | `ai.method` | Phương pháp và mọi tham số (`method_spec.py`) |
 | `ai.dma_status` | `OK` hoặc `INSUFFICIENT` kèm lý do |
-| Sự kiện (`ai.event_version`) | Luật chốt từ bước 3.1–3.4, bản `hn-2026.12.22-rules1`. Xem mục 2b |
+| Sự kiện (`ai.event_version`) | Luật chốt từ bước 3.1–3.4, bản `hn-2026.12.22-rules4`. Xem mục 2b |
 | BE giả | Nhận tin "đã chạy xong", đọc `ai.*` theo `seq`, ghi việc BE thật sẽ làm |
 
 ## 2. Dải bình thường (bước 2.2)
 
-- **Lưu lượng và áp lực 15 phút:** đường 2b (trung vị khung k±1, cùng loại ngày nếu có ít nhất 3 ngày như vậy, 28 ngày sạch gần nhất, cần ít nhất 7 ngày). Độ dao động từ sai số quá khứ của 2b, riêng từng giai đoạn trong ngày, tối thiểu 3%. Lưu lượng z = 3,2; áp lực z = 2,1.
+- **Lưu lượng và áp lực 15 phút:** đường 2b (trung vị khung k±1, cùng loại ngày nếu có ít nhất 2 ngày như vậy, 28 ngày sạch gần nhất, cần ít nhất 7 ngày). Độ dao động từ sai số quá khứ của 2b, riêng từng giai đoạn trong ngày, tối thiểu 3%. Lưu lượng z = 3,2; áp lực z = 2,1.
+- **Độ rộng của dải chuyển dần** trong ± 1 giờ quanh lúc đổi giai đoạn, không nhảy bậc. BD75 dùng mốc giai đoạn riêng của nó. Chuỗi chưa bao giờ âm thì mức dưới không hiện dưới 0.
 - **BD75 (81087, 34-DMA1)** cấp nước theo lịch: dùng đúng khung giờ, mọi ngày. Áp lực BD75 chỉ hiển thị, không dùng để báo.
 - **Đêm:** trung vị số đo 01:00–04:45. Hợp lệ khi có ít nhất 14 trên 16 khung và không có khung nào bị loại (nhật ký vận hành, lỗi số). Mức bình thường: trung vị tối đa 28 đêm hợp lệ trước đó (ít nhất 7), z = 3.
 - **Ngày học được** khi có ít nhất 48 khung và ít nhất 90% số khung không bị loại. Nhờ vậy những ngày số thưa trước 26/11 không được học.
 - **Ngưỡng cố định:** một mức cho cả ngày = trung vị mọi số của 28 ngày ± 2 × độ phân tán. Chỉ để so; chấm đỏ (`is_anomaly`) chỉ theo dải học được.
 - **Giai đoạn trong ngày** (`ai.normal_profile.period`): Kim Nỗ 01–05 NIGHT, 05–09 MORNING_PEAK, 09–17 DAY, 17–22 EVENING_PEAK, 22–01 LATE. BD75 theo lịch cấp: 22:15–06:15 NIGHT, 06:15–10:15 MORNING_PEAK, 10:15–16:15 DAY, 16:15–22:15 EVENING_PEAK.
+- **Tổng hợp theo khung giờ** (`ai.period_summary`): mức bình thường là trung bình đường 15 phút của khung. Khoảng = ± 3 (áp lực 2,1) × độ dao động của trung bình khung (tính từ các ngày đã học, bỏ từng ngày ra để đoán nó), tối thiểu 3%. Thiếu hơn 25% số đo thì không đánh giá.
+- **Tính lại trọn ngày:** mỗi lần chạy xét lại từ 00:00 của ngày cách 3 ngày trước, nên một ngày luôn chỉ có một mức.
 
 ## 2b. Luật sự kiện
 
 | Luật | Khi nào | Kết quả |
 |---|---|---|
 | NIGHT_MW | 7 đêm gần nhất cao hơn 28 đêm trước đó (Mann–Whitney, α 0,01) và cao hơn ít nhất 3% | `LEAK` |
-| DAY15_K4M4 | 4 khung 15 phút liền cao hơn 2,5 độ dao động | `LEAK` |
+| DAY15_K4M4 | 4 khung 15 phút liền cao hơn 2,5 độ dao động. Khi mới có dưới 3 ngày cùng loại (cuối tuần đầu của vùng mới), phải cao hơn cả đường của mọi ngày | `LEAK` |
 | URGENT_PRESSURE | DAY15_K4M4, kèm áp lực đồng hồ vào thấp ở ít nhất 2 trên 4 khung, không phải cả vùng cùng thấp | `urgent = true` |
 | SUPPLY_PRESSURE | Áp lực cả vùng tụt dưới nửa mức thường | `EXPLAINED` |
 | OPLOG_EXPLAINED | Trùng nhật ký vận hành | `EXPLAINED` |

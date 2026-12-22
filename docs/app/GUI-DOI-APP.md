@@ -2,26 +2,31 @@
 
 | | |
 |---|---|
-| Bản | 1.3 · 22/12/2026, thay cho mọi bản trước |
+| Bản | 1.4 · 22/12/2026, thay cho mọi bản trước |
 | Người viết | Đội AI |
 | Căn cứ | Hợp đồng AI – App 1.1, thiết kế tổng thể v5, và schema `app` đội app đã dựng ngày 21/12 |
 | Áp dụng | Hà Nội (Hawacom), dữ liệu eKMap |
 
 ## 1. Tóm tắt
 
-**AI đã chạy trên schema `app` thật,** với đúng 3 DMA và mã `dma_id` của app. Schema `ai` có đủ số để FE vẽ biểu đồ và để BE đọc sự kiện nghi rò.
+**Phần xem số liệu đã nối thông:** app vẽ đúng số AI trên 3 DMA thật. **Việc quan trọng nhất tiếp theo là để BE đọc sự kiện của AI,** vì DMA 44.2 đang có một nghi rò mở mà app vẫn hiện 0 cảnh báo.
 
-**Việc của đội app:**
+**Mốc đề nghị hai bên cùng nhắm tới:** chạy trọn một vòng với nghi rò `E-20261211-0001` ở DMA 44.2, trên môi trường thử: hiện cảnh báo, giao đội, ghi kết quả, đóng cảnh báo, AI kết thúc sự kiện.
 
 | # | Việc | Bên | Xem mục |
 |---|---|---|---|
-| 1 | Vẽ biểu đồ 3 DMA từ `ai.series`, đối chiếu với khung mẫu | FE | 3, 4 |
-| 2 | Đọc `ai.run` và `ai.event_version` theo `seq`, gom vào cảnh báo | BE | 5 |
-| 3 | Gọi `notify` sau mỗi lần có số mới. Gửi đội AI địa chỉ và khoá của cổng `run-finished` | BE | 6 |
+| 1 | Đọc `ai.run` và `ai.event_version` theo `seq`, gom vào cảnh báo | BE | 5 |
+| 2 | Có số lại từ eKMap, rồi gọi `notify` sau mỗi lần có số mới | App, eKMap | 6, 7 |
+| 3 | Gửi đội AI địa chỉ và khoá của cổng `run-finished` | BE | 6 |
 | 4 | Đổi kết nối của BE từ `ld_owner` sang tài khoản riêng | BE | 2 |
-| 5 | Xử lý các việc về dữ liệu, trước hết là eKMap ngừng cập nhật | App, Hawacom | 7 |
 
-Không cần đổi cấu trúc bảng hay bản xem nào của app: 4 bản xem đã khớp hợp đồng, và số đo khớp 100% với số đội AI tự lấy từ eKMap.
+**Thay đổi so với bản 1.3:**
+
+- **`ai.series.event_code` nay chỉ mang mã nghi rò (`LEAK`),** đúng như hợp đồng §4.3. Trước đó AI ghi cả đợt mất áp ngày 02–03/12, nên app tô nhầm thành "Thời gian nghi rò". Dữ liệu cũ đã sửa, FE không phải sửa gì.
+- **Khung 15 phút của DMA 44.2 nay mang mã nghi rò từ 05/12 01:00,** khớp với biểu đồ đêm. Trước đó chỉ có từ 08/12.
+- Góp ý về giao diện nằm ở tài liệu riêng: `CAP-NHAT-VA-GOP-Y-22-12.md`.
+
+Không cần đổi cấu trúc bảng hay bản xem nào của app.
 
 ## 2. Kết nối
 
@@ -74,13 +79,14 @@ ORDER BY ts;
 | Đường bình thường học từ lịch sử | `normal`, vùng tô giữa `lower` và `upper` |
 | Ngưỡng cố định | `fixed_lower`, `fixed_upper` |
 | Chấm đỏ | `is_anomaly = true` |
-| Đoạn thuộc một sự kiện | `event_code` |
+| Thời gian nghi rò | `event_code` khác trống |
 
 - **Chấm đỏ khác với sự kiện.** Chấm đỏ là một khung nằm ngoài dải, cao hoặc thấp. Sự kiện nghi rò cần bất thường kéo dài, nên một vài chấm đỏ lẻ không tạo cảnh báo.
 - **Ngưỡng cố định** do AI tính từ số đo của tối đa 28 ngày trước, mỗi ngày một mức. Đường này chỉ để so sánh.
-- **`enough_data = false`** nghĩa là khung đó thiếu số đo hoặc chưa có dải. Có `value` thì vẫn vẽ `value`.
-- **`lower` và `fixed_lower` có thể âm.** Với biểu đồ một đồng hồ, FE nên cắt phần hiển thị ở 0.
-- **Áp lực:** `quantity = 'pressure'`, đơn vị m, chỉ có theo đồng hồ và khung 15 phút.
+- **`enough_data = false`** có hai trường hợp, nên ghi chú thích khác nhau:
+  - `value` trống: **"Thiếu số đo"**.
+  - Có `value` nhưng `normal` trống: **"Chưa đủ dữ liệu lịch sử"**. Vẫn vẽ `value`. Đoạn trước 03/12 thuộc loại này.
+- **Áp lực:** `quantity = 'pressure'`, đơn vị m, chỉ có theo đồng hồ và khung 15 phút. Cách vẽ: `AP-LUC-VIEC-APP-CAN-LAM.md`.
 - **Lưu lượng đêm:** `grain = 'night'`, mỗi ngày một điểm lúc 00:00, là trung vị từ 01:00 đến 05:00. Chuỗi này không có ngưỡng cố định.
 - **Đọc lại 3 ngày gần nhất** sau mỗi lần chạy mới, vì AI tính lại khi có số về muộn. Khi có nghi rò đang mở thì đọc lại từ `started_at_est`.
 
@@ -109,14 +115,14 @@ FE vẽ đúng thì ra các số sau (lưu lượng 15 phút, m³/h):
 
 | DMA | Khung | Thực tế | Bình thường | Dải | Ngưỡng cố định | Chấm đỏ |
 |---|---|---|---|---|---|---|
-| 34-DMA1 | 07/12 12:00 | 5,16 | 6,44 | 5,21 – 7,67 | 2,92 – 10,04 | có |
-| 34-DMA1 | 06/12 15:30 | 5,20 | 6,34 | 5,20 – 7,48 | 2,80 – 10,16 | có |
+| 34-DMA1 | 07/12 12:00 | 5,16 | 6,44 | 5,11 – 7,77 | 2,92 – 10,04 | không |
+| 34-DMA1 | 06/12 15:30 | 5,20 | 6,34 | 5,29 – 7,39 | 2,80 – 10,16 | có |
 | DMA 44.2 | 07/12 12:00 | 23,60 | 27,64 | 16,06 – 39,22 | 1,39 – 48,13 | không |
-| DMA 44.2 | 04/12 22:15 | 29,52 | 23,36 | 17,57 – 29,15 | 1,98 – 46,10 | có |
-| DMA 44.1 + 44.3 + 44.4 | 07/12 12:00 | 34,80 | 33,36 | 22,78 – 43,94 | -1,01 – 66,01 | không |
-| DMA 44.1 + 44.3 + 44.4 | 04/12 06:45 | 53,32 | 43,80 | 34,41 – 53,19 | -0,93 – 65,97 | có |
+| DMA 44.2 | 04/12 22:15 | 29,52 | 23,36 | 15,45 – 31,27 | 1,98 – 46,10 | không |
+| DMA 44.1 + 44.3 + 44.4 | 07/12 12:00 | 34,80 | 33,36 | 22,78 – 43,94 | 0,00 – 68,23 | không |
+| DMA 44.1 + 44.3 + 44.4 | 04/12 06:45 | 53,32 | 43,80 | 34,41 – 53,19 | 0,00 – 65,97 | có |
 
-Số chấm đỏ từ 04/12 đến hết 10/12: 34-DMA1 có 14, DMA 44.2 có 4, DMA 44.1 + 44.3 + 44.4 có 30.
+Số chấm đỏ từ 04/12 đến hết 10/12: 34-DMA1 có 11, DMA 44.2 có 0, DMA 44.1 + 44.3 + 44.4 có 11.
 
 ## 5. Sự kiện: BE đọc và gom cảnh báo
 
@@ -127,31 +133,42 @@ Số chấm đỏ từ 04/12 đến hết 10/12: 34-DMA1 có 14, DMA 44.2 có 4,
 3. Với mỗi lần chạy, đọc `ai.event_version WHERE run_id = …`, chép sang `app.events` và gom theo 4 quy tắc của thiết kế.
 4. Lưu mốc mới **trong cùng giao dịch** với việc gom.
 
-`seq` chỉ tăng, không bao giờ đi lùi. Trên DB hiện tại `seq` bắt đầu từ 2017; mốc đang là 0 nên BE sẽ đọc từ đầu.
+`seq` chỉ tăng, không bao giờ đi lùi. Trên DB hiện tại `seq` bắt đầu từ 6058; mốc đang là 0 nên BE sẽ đọc từ đầu.
 
 ### 5.2 Ba loại sự kiện
 
 | `kind` | Là gì | BE làm gì |
 |---|---|---|
-| `LEAK` | Nghi rò | Gom vào cảnh báo. Mỗi DMA có tối đa một sự kiện chưa kết thúc |
-| `EXPLAINED` | Bất thường đã rõ nguyên nhân: trùng nhật ký vận hành, hoặc mất áp từ nguồn | Chỉ hiện trên biểu đồ, không tạo cảnh báo |
-| `DATA_ERROR` | Lỗi số đo: mất số, đứng số, về 0, nhảy vọt | Chỉ hiện trên biểu đồ, không tạo cảnh báo |
+| `LEAK` | Nghi rò rỉ | Gom vào cảnh báo. Mỗi DMA có tối đa một sự kiện chưa kết thúc |
+| `EXPLAINED` | Bất thường đã rõ nguyên nhân: trùng nhật ký vận hành, hoặc áp lực giảm do nguồn cấp | Không tạo cảnh báo. Có thể hiện trên biểu đồ bằng màu riêng |
+| `DATA_ERROR` | Lỗi số đo: mất số, đứng số, về 0, nhảy vọt | Không tạo cảnh báo. Có thể hiện trên biểu đồ bằng màu riêng |
 
 - **Dựa vào `kind`, `status`, `change_reason` để xử lý,** theo bảng ở hợp đồng §5.2. Không rẽ nhánh theo `detected_by`.
 - **Tên và mô tả luật** để hiện cho người dùng lấy ở `ai.method.rules`, dòng `is_current`.
 - **`note`** là một câu tiếng Việt hiện được ngay.
-- **`urgent = true`** là lưu lượng cao liền 1 giờ kèm áp lực giảm tại đồng hồ vào.
+- **`lost_m3`** là lượng nước đã mất, **`excess_m3h`** là mức đang vượt, **`trend`** là xu hướng. Sự kiện đã `ENDED` thì chỉ hiện `lost_m3`, vì lúc đó `excess_m3h` có thể âm.
+- **`urgent = true`** là lưu lượng cao liên tục 1 giờ kèm áp lực giảm tại đồng hồ vào.
+
+Muốn tô `EXPLAINED` và `DATA_ERROR` lên biểu đồ thì lấy khoảng thời gian từ `ai.v_event`:
+
+```sql
+SELECT event_code, kind, started_at_est, ended_at, note
+FROM ai.v_event
+WHERE company_id = 'ce7b4808-94b8-4d04-80ba-d88a01f82c87'
+  AND dma_id = '87869270-acc5-4b05-9c97-2d2d8ac784d5'
+  AND kind <> 'LEAK' AND status <> 'RETRACTED'
+ORDER BY started_at_est;
+```
 
 ### 5.3 Các sự kiện đang có để thử
 
 | Mã | DMA | Loại | Trạng thái | Bắt đầu | Kết thúc | Ghi chú của AI |
 |---|---|---|---|---|---|---|
-| `E-20261202-0001` | DMA 44.1 + 44.3 + 44.4 | `EXPLAINED` | `ENDED` | 02/12 22:15 | 03/12 08:45 | Áp lực cả vùng tụt từ 22:15 02/12: sự cố nguồn cấp, không phải rò |
-| `E-20261202-0002` | DMA 44.2 | `EXPLAINED` | `ENDED` | 02/12 22:15 | 03/12 08:45 | Áp lực cả vùng tụt từ 22:15 02/12: sự cố nguồn cấp, không phải rò |
-| `E-20261211-0001` | DMA 44.2 | `LEAK` | `ONGOING` | 05/12 01:00 |  | Lưu lượng đêm cao hơn bình thường 0,8 m³/h từ đêm 05/12 |
-| `E-20261205-0001` | DMA 44.1 + 44.3 + 44.4 | `LEAK` | `ENDED` | 05/12 11:00 | 13/12 05:05 | Bình thường 7 đêm liền |
-| `E-20261217-0001` | DMA 44.1 + 44.3 + 44.4 | `DATA_ERROR` | `ONGOING` | 16/12 23:00 |  | Thiếu số dài ở đồng hồ 70201 từ 23:00 16/12 |
-| `E-20261217-0002` | DMA 44.2 | `DATA_ERROR` | `ONGOING` | 16/12 23:00 |  | Thiếu số dài ở đồng hồ 70201 từ 23:00 16/12 |
+| `E-20261202-0001` | DMA 44.1 + 44.3 + 44.4 | `EXPLAINED` | `ENDED` | 02/12 22:15 | 03/12 08:45 | Áp lực giảm ở nhiều đồng hồ tổng cùng lúc, từ 22:15 02/12. Nhiều khả năng do nguồn cấp, không tính là nghi rò rỉ |
+| `E-20261202-0002` | DMA 44.2 | `EXPLAINED` | `ENDED` | 02/12 22:15 | 03/12 08:45 | Áp lực giảm ở nhiều đồng hồ tổng cùng lúc, từ 22:15 02/12. Nhiều khả năng do nguồn cấp, không tính là nghi rò rỉ |
+| `E-20261211-0001` | DMA 44.2 | `LEAK` | `ONGOING` | 05/12 01:00 |  | Lưu lượng ban đêm cao hơn mức bình thường 0,8 m³/h, từ đêm 05/12 |
+| `E-20261217-0001` | DMA 44.1 + 44.3 + 44.4 | `DATA_ERROR` | `ONGOING` | 16/12 23:00 |  | Đồng hồ tổng 70201 mất tín hiệu từ 23:00 16/12 |
+| `E-20261217-0002` | DMA 44.2 | `DATA_ERROR` | `ONGOING` | 16/12 23:00 |  | Đồng hồ tổng 70201 mất tín hiệu từ 23:00 16/12 |
 
 Đây là kết quả chạy lại dữ liệu cũ, **chưa được kiểm tra hiện trường**. Dùng để thử luồng cảnh báo, không giao việc cho đội hiện trường.
 
@@ -168,7 +185,7 @@ curl -X POST http://10.0.0.73:8090/ai/v1/notify \
 ```
 
 - `data_until` là **đầu khung 15 phút gần nhất đã kết thúc và đã có số**, không phải giờ hiện tại.
-- Gửi lại cùng một mốc thì nhận lại `run_id` cũ, AI không chạy lại. Mốc trong ví dụ đã được phân tích, nên dùng để thử kết nối: trả `202` và `run_id` 4036.
+- Gửi lại cùng một mốc thì nhận lại `run_id` cũ, AI không chạy lại. Mốc trong ví dụ đã được phân tích, nên dùng để thử kết nối: trả `202` và `run_id` 8077.
 - Thiếu hoặc sai khoá thì trả `401`. Đang bảo trì thì trả `503`, BE không cần gửi lại.
 - `health` đang trả `DEGRADED` vì eKMap chưa có số mới. Có số lại thì về `OK`.
 

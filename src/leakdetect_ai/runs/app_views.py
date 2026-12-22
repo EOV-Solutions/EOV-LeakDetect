@@ -26,7 +26,8 @@ def readings(con, company: str, since, until, as_of, replay_lag=None) -> pd.Data
     rec = "received_at" if lag is None else "LEAST(received_at, measured_at + %s)"
     la = () if lag is None else (lag,)
     df = _df(con, f"""
-        SELECT DISTINCT ON (meter_code, measured_at) meter_code, measured_at, flow_m3h, flow_rev_m3h, pressure,
+        SELECT DISTINCT ON (meter_code, measured_at) meter_code, measured_at, flow_m3h::float8 AS flow_m3h,
+               flow_rev_m3h::float8 AS flow_rev_m3h, pressure::float8 AS pressure,
                {rec} AS received_at
         FROM {s}.v_ai_readings r
         WHERE company_id = %s AND measured_at >= %s AND measured_at <= %s AND {rec} <= %s

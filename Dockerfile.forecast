@@ -1,0 +1,10 @@
+# Nightly model forecasts (GPU). Separate from the service image: torch is ~6 GB and the service must not depend on a GPU.
+FROM python:3.11-slim-bookworm
+RUN pip install --no-cache-dir torch==2.12.1 chronos-forecasting==2.3.1 timesfm==2.0.2 transformers==5.12.1 \
+    pandas==2.3.3 "psycopg[binary]==3.3.4" pyyaml==6.0.3 scipy==1.17.1
+WORKDIR /app
+COPY src ./src
+COPY config ./config
+ENV PYTHONPATH=/app/src PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HF_HOME=/models/hf HF_HUB_OFFLINE=1 \
+    TIMESFM_DIR=/models/timesfm
+CMD ["python", "-m", "leakdetect_ai.runs.daily_forecast"]

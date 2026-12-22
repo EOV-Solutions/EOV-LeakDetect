@@ -41,6 +41,7 @@ services:
       AI_API_KEY: ${AI_API_KEY:?set AI_API_KEY in .env}   # an empty key would accept any caller on the LAN
       BE_RUN_FINISHED_URL: ${BE_RUN_FINISHED_URL:-}
       BE_API_KEY: ${BE_API_KEY:-}
+      AI_NORMAL_15M: ${AI_NORMAL_15M:-2b_res}   # chronos2 = the band uses the nightly model forecasts
       TZ: Asia/Ho_Chi_Minh
     ports: ["0.0.0.0:${AI_SERVICE_PORT:-8090}:8090"]
     volumes:
@@ -51,5 +52,27 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+
+  # nightly model forecasts into ai.model_forecast; needs an NVIDIA GPU: docker compose --profile gpu up -d --build forecast
+  forecast:
+    profiles: ["gpu"]
+    build: {context: ., dockerfile: Dockerfile.forecast}
+    image: leakdetect-ai-forecast:local
+    container_name: leakdetect_ai_forecast
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      AI_DB_HOST: db
+      AI_DB_PORT: "5432"
+      AI_DB_NAME: ${AI_DB_NAME}
+      AI_WRITER_PASSWORD: ${AI_WRITER_PASSWORD}
+      AI_APP_SCHEMA: ${AI_APP_SCHEMA}
+      AI_FORECAST_MODELS: ${AI_FORECAST_MODELS:-chronos2}
+      TZ: Asia/Ho_Chi_Minh
+    volumes:            # model weights only: the rest of the Hugging Face folder may hold a login token
+      - ${CHRONOS2_DIR:-./data/models/chronos-2}:/models/hf/hub/models--amazon--chronos-2:ro
+      - ${TIMESFM_HOST_DIR:-./data/models/timesfm}:/models/timesfm:ro
+    gpus: all
 volumes:
   pgdata:

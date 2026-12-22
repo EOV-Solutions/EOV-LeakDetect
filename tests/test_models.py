@@ -5,25 +5,45 @@ import pandas as pd
 from leakdetect_ai.detection.data_quality import common_mode, flow_faults, pressure_faults, pressure_low, supply_losses
 from leakdetect_ai.detection.event_rules import day15_triggers, mw_p, night_opening, night_trend
 from leakdetect_ai.detection.method_spec import PARAMS
-from leakdetect_ai.detection.normal_band import band_2b_res, fixed_level, night_2a_mad, slot_labels, slot_period
+from leakdetect_ai.detection.normal_band import band_2b_res, fixed_level, night_2a_mad, slot_labels
 from leakdetect_ai.detection.series_engine import LearnCtx, SeriesDef, SeriesKey, compute
+
+P15 = dict(PARAMS["normal_15m"], periods=PARAMS["profile_periods"]["default"])
 
 
 def test_2b_normal_is_median_of_neighbour_slots_same_day_type():
     days = pd.date_range("2026-03-02", periods=14)            # Mon..Sun ×2
     mat = np.tile(np.arange(96, dtype=float), (14, 1)) + np.where(days.dayofweek >= 5, 100, 0)[:, None]
-    normal, sigma, day_type = band_2b_res(mat, days, pd.Timestamp("2026-03-16"), PARAMS["normal_15m"], exact=False)
+    normal, sigma, day_type = band_2b_res(mat, days, pd.Timestamp("2026-03-16"), P15, exact=False)
     assert day_type == "WEEKDAY"
     assert normal[10] == 10                                   # median of slots 9, 10, 11 of the 10 weekdays
     assert normal[0] == 1                                     # wraps: slots 95, 0, 1 → median 1
     assert np.all(sigma >= 0.03 * np.abs(normal) - 1e-9)      # floor 3 %
-    n_exact, _, dt = band_2b_res(mat, days, pd.Timestamp("2026-03-16"), PARAMS["normal_15m"], exact=True)
+    n_exact, _, dt = band_2b_res(mat, days, pd.Timestamp("2026-03-16"), P15, exact=True)
     assert n_exact[0] == 0 and dt == "ALL"                    # exact slot: no neighbours, no wrap, all days
 
 
-def test_slot_periods_wrap_midnight():
-    sp = slot_period(PARAMS["normal_15m"]["periods"])
-    assert sp[22 * 4] == sp[0] == 4 and sp[4] == 0 and (sp >= 0).all()
+def test_band_width_changes_gradually_between_periods():
+    days = pd.date_range("2026-03-02", periods=14)
+    noise = np.where((np.arange(96) >= 4) & (np.arange(96) < 20), 0.5, 4.0)          # quiet night, busy day
+    mat = 20 + np.random.default_rng(0).normal(0, 1, (14, 96)) * noise
+    _, sigma, _ = band_2b_res(mat, days, pd.Timestamp("2026-03-16"), P15, exact=False)
+    _, step, _ = band_2b_res(mat, days, pd.Timestamp("2026-03-16"), dict(P15, sigma_ramp_frames=0), exact=False)
+    assert step[20] > 4 * step[19] and (sigma[16:25] / sigma[15:24]).max() < 2        # 05:00 no longer a cliff
+    assert abs(sigma[12] - step[12]) < 1e-9                                           # middle of the night unchanged
+
+
+def test_no_limit_below_zero_unless_the_flow_really_reverses():
+    idx = pd.date_range("2026-03-01", periods=96 * 12, freq="15min")
+    v = pd.Series(np.abs(np.random.default_rng(0).normal(0, 3, len(idx))), index=idx)
+    sd = SeriesDef(SeriesKey("M", None, "flow"), pd.Timestamp("2026-01-01"), [("M", 1)])
+
+    def lows(x):
+        r = compute(sd, x, LearnCtx(), PARAMS, idx[-96], idx[-1], 12)
+        return min(r.frames["lower"].min(), r.frames["fixed_lower"].min(), min(q["lower"].min() for q in r.profiles.values()))
+    assert lows(v) == 0 and lows(v - 2) < 0
+    sd = SeriesDef(SeriesKey("M", None, "pressure"), pd.Timestamp("2026-01-01"), [("M", 1)])
+    assert lows(v - 2) == 0                                    # a bad sensor reading below 0 does not matter for pressure
 
 
 def test_night_model():
