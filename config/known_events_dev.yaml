@@ -1,0 +1,22 @@
+# DEV ONLY: stand-in for app.v_ai_op_logs until Hawacom confirms these (docs/phan-tich/buoc-1-hieu-du-lieu.md §5).
+# Frames in [start, end) of these meters (and DMAs built from them) are left out of learning and scoring.
+events:
+  - {start: "2026-11-17 01:00", end: "2026-11-17 06:00", meters: ["70101", "70201", "70301", "70401"], reason: "Mất áp từ nguồn (chưa xác nhận)"}
+  - {start: "2026-12-01 00:00", end: "2026-12-02 00:00", meters: ["70101", "70201", "70301", "70401"], reason: "Đổi sơ đồ cấp Đông/Đoài 09:00"}
+  - {start: "2026-12-02 22:00", end: "2026-12-03 09:00", meters: ["70101", "70201", "70301", "70401"], reason: "Mất áp từ nguồn (chưa xác nhận)"}
+
+# Time-of-day periods [start_hour, end_hour) for the "theo giai đoạn" method. Wraps past midnight.
+periods:
+  default:   # Kim Nỗ: demand-driven
+    - {name: "Đêm 01–05",      start: 1,  end: 5}
+    - {name: "Sáng 05–09",     start: 5,  end: 9}
+    - {name: "Ngày 09–17",     start: 9,  end: 17}
+    - {name: "Tối 17–22",      start: 17, end: 22}
+    - {name: "Khuya 22–01",    start: 22, end: 1}
+  "81087":   # DMA 34: supply schedule steps at 06, 10, 16, 22
+    - {name: "Thấp áp 22–06",  start: 22, end: 6}
+    - {name: "Tăng áp 06–10",  start: 6,  end: 10}
+    - {name: "Thấp áp 10–16",  start: 10, end: 16}
+    - {name: "Tăng áp 16–22",  start: 16, end: 22}
+
+dense_from: "2026-11-26"   # logger writes every 15 min from here; earlier only :21–:56 of each hour

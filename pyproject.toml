@@ -1,0 +1,12 @@
+[project]
+name = "leakdetect-ai"
+version = "0.1.0"
+description = "AI side of EOV LeakDetect: normal bands, anomalies, leak events (schema ai)"
+requires-python = ">=3.11"
+dependencies = ["pandas>=2.2", "numpy", "psycopg[binary]>=3.1", "pyyaml", "plotly>=5", "fastapi", "uvicorn", "scipy"]
+
+[project.optional-dependencies]
+test = ["pytest", "httpx"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

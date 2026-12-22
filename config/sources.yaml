@@ -1,0 +1,19 @@
+# Nguồn số đo: eKMap IoT, project Hà Nội (Hawacom). Khoá API nằm trong .env.
+company_id: ce7b4808-94b8-4d04-80ba-d88a01f82c87   # Hà Nội (Hawacom); uuid do app cấp
+ekgis:
+  project_id: 677f402b3feebf1b3b2ead56
+  max_range_days: 31            # API từ chối khoảng > 31 ngày
+  timestamps_are: vn_local      # API ghi "Z" nhưng thực là giờ VN (khớp 100% với file logger)
+  parameters:                   # parameterkey trên eKMap → cột chuẩn
+    "Flow 1": flow_m3h          # lưu lượng thuận, m3/h
+    "Flow 2": flow_rev_m3h      # lưu lượng nghịch, m3/h
+    "Pressure 1": pressure      # áp lực, m
+
+# meter_code = device_key trên eKMap = mã logger
+meters:
+  "81087": {device_id: 6780a316ebce5bfc3baa0d1d, name: "BD75 - Ngõ 75 Yên Phụ", raw_dir: BD75}
+  "70101": {device_id: 6780a31febce5bfc3baa0f83, name: "Tổng cấp Kim Nỗ", raw_dir: KIMNO_TONG}
+  "70201": {device_id: 6780a31febce5bfc3baa0f85, name: "Thôn Thọ Đa - Bắc", raw_dir: KIMNO_THODA_BAC}
+  "70301": {device_id: 6780a31febce5bfc3baa0f87, name: "Thôn Đông", raw_dir: KIMNO_DONG}
+  "70401": {device_id: 6780a31febce5bfc3baa0f89, name: "Thôn Đoài", raw_dir: KIMNO_DOAI,
+            logger_csv_glob: "dma_O_44_*/data_logger/70401_*.csv"}   # eKMap không có Flow của 70401

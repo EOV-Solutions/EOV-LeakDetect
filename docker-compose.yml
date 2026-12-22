@@ -1,0 +1,55 @@
+# DB for LeakDetect (Hà Nội). This repo manages only schema ai; the app team adds schema app.
+name: leakdetect-ai
+services:
+  db:
+    image: postgres:15-bullseye
+    container_name: leakdetect_ai_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${AI_DB_NAME}
+      POSTGRES_USER: ld_owner
+      POSTGRES_PASSWORD: ${AI_DB_OWNER_PASSWORD}
+      AI_WRITER_PASSWORD: ${AI_WRITER_PASSWORD}
+      BE_READER_PASSWORD: ${BE_READER_PASSWORD}
+      TZ: Asia/Ho_Chi_Minh
+      PGTZ: Asia/Ho_Chi_Minh
+    command: ["postgres", "-c", "timezone=Asia/Ho_Chi_Minh"]
+    ports: ["0.0.0.0:${AI_DB_PORT}:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - ./db/migrations:/migrations:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ld_owner -d ${AI_DB_NAME}"]
+      interval: 10s
+      retries: 10
+
+  ai:
+    build: .
+    image: leakdetect-ai:local
+    container_name: leakdetect_ai_service
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      AI_DB_HOST: db
+      AI_DB_PORT: "5432"
+      AI_DB_NAME: ${AI_DB_NAME}
+      AI_WRITER_PASSWORD: ${AI_WRITER_PASSWORD}
+      BE_READER_PASSWORD: ${BE_READER_PASSWORD}   # only the fake BE uses it (BE_RUN_FINISHED_URL empty)
+      AI_APP_SCHEMA: ${AI_APP_SCHEMA}
+      AI_API_KEY: ${AI_API_KEY:?set AI_API_KEY in .env}   # an empty key would accept any caller on the LAN
+      BE_RUN_FINISHED_URL: ${BE_RUN_FINISHED_URL:-}
+      BE_API_KEY: ${BE_API_KEY:-}
+      TZ: Asia/Ho_Chi_Minh
+    ports: ["0.0.0.0:${AI_SERVICE_PORT:-8090}:8090"]
+    volumes:
+      - ./data:/app/data:ro   # `admin maintenance on` writes data/MAINTENANCE
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8090/ai/v1/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+volumes:
+  pgdata:
