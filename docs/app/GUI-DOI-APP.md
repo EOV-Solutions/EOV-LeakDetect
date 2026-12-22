@@ -1,7 +1,5 @@
 # Phần AI trong CSDL LeakDetect: tài liệu cho đội app
 
-> **BẢN NHÁP, CHƯA GỬI.** Còn chờ điền khung mẫu và sự kiện từ lần chạy lại 22/12.
-
 | | |
 |---|---|
 | Bản | 1.3 · 22/12/2026, thay cho mọi bản trước |
@@ -105,11 +103,20 @@ Kết quả là 96 khung của ngày mới nhất. Muốn xem ngày D thì thay 
 
 ## 4. Số liệu đang có và khung mẫu
 
-Số đo có từ 23/11 đến 00:45 ngày 17/12/2026. Dải bình thường cần 7 ngày đủ số để học, nên có từ @BANDS@.
+Số đo có từ 23/11 đến 00:45 ngày 17/12/2026. Dải bình thường cần 7 ngày đủ số để học, nên có từ 00:00 ngày 03/12 với 34-DMA1; 00:00 ngày 03/12 với DMA 44.2; 00:00 ngày 03/12 với DMA 44.1 + 44.3 + 44.4.
 
 FE vẽ đúng thì ra các số sau (lưu lượng 15 phút, m³/h):
 
-@SAMPLES@
+| DMA | Khung | Thực tế | Bình thường | Dải | Ngưỡng cố định | Chấm đỏ |
+|---|---|---|---|---|---|---|
+| 34-DMA1 | 07/12 12:00 | 5,16 | 6,44 | 5,21 – 7,67 | 2,92 – 10,04 | có |
+| 34-DMA1 | 06/12 15:30 | 5,20 | 6,34 | 5,20 – 7,48 | 2,80 – 10,16 | có |
+| DMA 44.2 | 07/12 12:00 | 23,60 | 27,64 | 16,06 – 39,22 | 1,39 – 48,13 | không |
+| DMA 44.2 | 04/12 22:15 | 29,52 | 23,36 | 17,57 – 29,15 | 1,98 – 46,10 | có |
+| DMA 44.1 + 44.3 + 44.4 | 07/12 12:00 | 34,80 | 33,36 | 22,78 – 43,94 | -1,01 – 66,01 | không |
+| DMA 44.1 + 44.3 + 44.4 | 04/12 06:45 | 53,32 | 43,80 | 34,41 – 53,19 | -0,93 – 65,97 | có |
+
+Số chấm đỏ từ 04/12 đến hết 10/12: 34-DMA1 có 14, DMA 44.2 có 4, DMA 44.1 + 44.3 + 44.4 có 30.
 
 ## 5. Sự kiện: BE đọc và gom cảnh báo
 
@@ -137,7 +144,14 @@ FE vẽ đúng thì ra các số sau (lưu lượng 15 phút, m³/h):
 
 ### 5.3 Các sự kiện đang có để thử
 
-@EVENTS@
+| Mã | DMA | Loại | Trạng thái | Bắt đầu | Kết thúc | Ghi chú của AI |
+|---|---|---|---|---|---|---|
+| `E-20261202-0001` | DMA 44.1 + 44.3 + 44.4 | `EXPLAINED` | `ENDED` | 02/12 22:15 | 03/12 08:45 | Áp lực cả vùng tụt từ 22:15 02/12: sự cố nguồn cấp, không phải rò |
+| `E-20261202-0002` | DMA 44.2 | `EXPLAINED` | `ENDED` | 02/12 22:15 | 03/12 08:45 | Áp lực cả vùng tụt từ 22:15 02/12: sự cố nguồn cấp, không phải rò |
+| `E-20261211-0001` | DMA 44.2 | `LEAK` | `ONGOING` | 05/12 01:00 |  | Lưu lượng đêm cao hơn bình thường 0,8 m³/h từ đêm 05/12 |
+| `E-20261205-0001` | DMA 44.1 + 44.3 + 44.4 | `LEAK` | `ENDED` | 05/12 11:00 | 13/12 05:05 | Bình thường 7 đêm liền |
+| `E-20261217-0001` | DMA 44.1 + 44.3 + 44.4 | `DATA_ERROR` | `ONGOING` | 16/12 23:00 |  | Thiếu số dài ở đồng hồ 70201 từ 23:00 16/12 |
+| `E-20261217-0002` | DMA 44.2 | `DATA_ERROR` | `ONGOING` | 16/12 23:00 |  | Thiếu số dài ở đồng hồ 70201 từ 23:00 16/12 |
 
 Đây là kết quả chạy lại dữ liệu cũ, **chưa được kiểm tra hiện trường**. Dùng để thử luồng cảnh báo, không giao việc cho đội hiện trường.
 
@@ -154,7 +168,7 @@ curl -X POST http://10.0.0.73:8090/ai/v1/notify \
 ```
 
 - `data_until` là **đầu khung 15 phút gần nhất đã kết thúc và đã có số**, không phải giờ hiện tại.
-- Gửi lại cùng một mốc thì nhận lại `run_id` cũ, AI không chạy lại. Mốc trong ví dụ đã được phân tích, nên dùng để thử kết nối: trả `202` và `run_id` @LASTRUN@.
+- Gửi lại cùng một mốc thì nhận lại `run_id` cũ, AI không chạy lại. Mốc trong ví dụ đã được phân tích, nên dùng để thử kết nối: trả `202` và `run_id` 4036.
 - Thiếu hoặc sai khoá thì trả `401`. Đang bảo trì thì trả `503`, BE không cần gửi lại.
 - `health` đang trả `DEGRADED` vì eKMap chưa có số mới. Có số lại thì về `OK`.
 

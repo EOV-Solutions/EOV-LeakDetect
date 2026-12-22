@@ -97,6 +97,8 @@ PYTHONPATH=src python3 -m leakdetect_ai.dev.live_feed         # lấy eKMap 5 ph
 
 **Biến môi trường mới** (`.env`): `AI_API_KEY` (khoá BE gửi khi gọi AI), `BE_RUN_FINISHED_URL`, `BE_API_KEY` (cổng và khoá của BE). Để trống `BE_RUN_FINISHED_URL` thì dùng BE giả.
 
+Lệnh docker lấy biến môi trường của phiên lệnh trước rồi mới tới `.env`. Nếu phiên đã nạp `.env` cũ thì mở phiên mới trước khi chạy, và xem lại bằng `docker exec leakdetect_ai_service printenv AI_APP_SCHEMA`.
+
 **Kiểm hai bên còn khớp không**, chạy sau mỗi lần app hoặc AI đổi gì đó: `python -m leakdetect_ai.runs.contract_check`. Chỉ đọc; có dòng `LỖI` thì mã thoát là 1.
 
 **Chạy lại trên schema `app`:** không chạy thẳng trên DB chính. Chạy trên một bản sao, rồi chép schema `ai` sang trong một giao dịch, `seq` nối tiếp số lớn nhất đang có.
