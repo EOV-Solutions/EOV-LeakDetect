@@ -15,7 +15,7 @@ Phần AI của EOV LeakDetect, triển khai Hà Nội (Hawacom, dữ liệu eKM
 
 ```
 ├── src/leakdetect_ai/
-│   ├── detection/      thuật toán, không đụng DB
+│   ├── detection/      thuật toán (chỉ method_spec ghi ai.method)
 │   │   ├── method_spec.py      phương pháp và mọi tham số (ghi vào ai.method)
 │   │   ├── normal_band.py      dải 15 phút (2b_res), dải đêm (2a), ngưỡng cố định
 │   │   ├── series_engine.py    chuỗi đồng hồ, lưu lượng ròng DMA, dải theo ngày
