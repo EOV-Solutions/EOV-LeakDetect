@@ -89,11 +89,11 @@ Từ ngành đối chiếu với *Chỉ dẫn thực hiện giảm nước thấ
 |---|---|---|
 | **Vùng DMA** | Vùng, khu vực | Khu vực có đồng hồ tổng đo nước vào và ra |
 | **Đồng hồ tổng** | Đồng hồ | Đồng hồ đo lưu lượng vào hoặc ra vùng DMA |
-| **Lưu lượng vào vùng** | Lưu lượng ròng, chuỗi gộp | Tổng nước vào trừ tổng nước ra |
+| **Lưu lượng cấp cho vùng** | Lưu lượng vào vùng, lưu lượng ròng, chuỗi gộp | Nước vào trừ nước ra, gồm nước khách hàng dùng và nước rò rỉ |
 | **Lưu lượng thực tế** | Số đo, thực tế | Lưu lượng đồng hồ đo được |
 | **Mức bình thường** | Đường bình thường, normal | Lưu lượng thường thấy vào giờ này, tính từ những ngày trước |
 | **Khoảng bình thường** | Dải bình thường | Lưu lượng nằm trong khoảng này là bình thường |
-| **Ngưỡng cố định** | | Một mức dùng chung cho cả ngày, chỉ để so sánh |
+| **Ngưỡng cố định theo khung giờ** | Ngưỡng cố định | Mỗi khung giờ một mức, giữ nguyên trong tháng, chỉ để so sánh |
 | **Điểm bất thường** | Chấm đỏ, bất thường | Lưu lượng nằm ngoài khoảng bình thường. Chưa phải là nghi rò rỉ |
 | **Nghi rò rỉ** | Nghi rò | Bất thường kéo dài, cần kiểm tra |
 | **Thời gian nghi rò rỉ** | Thời gian nghi rò | |
@@ -161,7 +161,7 @@ Câu mới áp dụng cho kết quả ghi từ lúc đổi. Các phiên bản s�
 
 ### 4.5 Cách viết số
 
-- Số thập phân dùng dấu phẩy, một chữ số: 7,7 m³/h. Áp lực ghi theo m.
+- Số thập phân dùng dấu phẩy. Lưu lượng và áp lực ghi **hai chữ số**: 7,72 m³/h; 19,85 m. Phần trăm ghi một chữ số. Trục biểu đồ ghi gọn tùy ý.
 - Chênh lệch luôn có dấu: +44%, −10%.
 - Thời gian: 14:30 16/12/2026; khoảng thời gian: 3 giờ 15 phút.
 

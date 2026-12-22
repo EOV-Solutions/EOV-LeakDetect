@@ -1,4 +1,4 @@
-"""Read the app's 4 views (contract §3) exactly as they were known at `as_of`.
+"""Read the app's 4 views (contract §3) exactly as they were known at `as_of` (live runs: known by now).
 
 readings: latest row per (meter, frame) with received_at ≤ as_of.
 op logs: latest version per (op_log, dma) with recorded_at ≤ as_of, only once start_at ≤ as_of.
@@ -54,15 +54,15 @@ def meter_dma(con, company: str, as_of) -> pd.DataFrame:
     return df
 
 
-def op_logs(con, company: str, as_of) -> pd.DataFrame:
-    """Latest known version per (op_log, dma). Cancelled ones are kept (flag) so retractions can be undone."""
+def op_logs(con, company: str, as_of, known_at) -> pd.DataFrame:
+    """Recorded by known_at and started by as_of. Latest known version per (op_log, dma). Cancelled ones are kept (flag) so retractions can be undone."""
     s = app_schema()
     df = _df(con, f"""
         SELECT DISTINCT ON (op_log_id, dma_id) op_log_id::text AS op_log_id, version, dma_id::text AS dma_id,
                meter_code, op_type, start_at, end_at, recorded_at, cancelled
         FROM {s}.v_ai_op_logs
         WHERE company_id = %s AND recorded_at <= %s AND start_at <= %s
-        ORDER BY op_log_id, dma_id, version DESC""", (company, aware(as_of), aware(as_of)))
+        ORDER BY op_log_id, dma_id, version DESC""", (company, aware(known_at), aware(as_of)))
     if df.empty:
         return pd.DataFrame(columns=["op_log_id", "version", "dma_id", "meter_code", "op_type", "start_at", "end_at",
                                      "recorded_at", "cancelled"])

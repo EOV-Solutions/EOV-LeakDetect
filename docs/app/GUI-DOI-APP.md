@@ -57,7 +57,9 @@ DMA có một đồng hồ thì dùng chuỗi của đồng hồ đó. DMA có n
 |---|---|
 | 34-DMA1 | `meter_code = '81087'` |
 | DMA 44.2 | `meter_code = '70201'` |
-| DMA 44.1 + 44.3 + 44.4 | `dma_id = '3e548d9a-feb3-46d7-9f5f-dce650fa816d'` (70101 − 70201) |
+| DMA 44.1 | `dma_id = '0ac3bbb3-a231-44fc-8b20-bc7c695445f3'` (70101 − 70201 − 70301 − 70401) |
+| DMA 44.3 | `meter_code = '70301'` |
+| DMA 44.4 | `meter_code = '70401'` |
 
 Quy tắc chung cho mọi DMA: đếm số đồng hồ đang hiệu lực trong `app.v_ai_meter_dma`. Một đồng hồ thì lọc theo `meter_code`, từ hai trở lên thì lọc theo `dma_id`.
 
@@ -67,7 +69,7 @@ Quy tắc chung cho mọi DMA: đếm số đồng hồ đang hiệu lực trong
 SELECT ts, value, normal, lower, upper, fixed_lower, fixed_upper, is_anomaly, event_code, enough_data
 FROM ai.series
 WHERE company_id = 'ce7b4808-94b8-4d04-80ba-d88a01f82c87'
-  AND dma_id = '3e548d9a-feb3-46d7-9f5f-dce650fa816d'      -- hoặc meter_code = '81087'
+  AND dma_id = '0ac3bbb3-a231-44fc-8b20-bc7c695445f3'      -- hoặc meter_code = '81087'
   AND quantity = 'flow' AND grain = '15m'
   AND ts >= '2026-12-04 00:00+07' AND ts < '2026-12-11 00:00+07'
 ORDER BY ts;
@@ -82,7 +84,7 @@ ORDER BY ts;
 | Thời gian nghi rò | `event_code` khác trống |
 
 - **Chấm đỏ khác với sự kiện.** Chấm đỏ là một khung nằm ngoài dải, cao hoặc thấp. Sự kiện nghi rò cần bất thường kéo dài, nên một vài chấm đỏ lẻ không tạo cảnh báo.
-- **Ngưỡng cố định** do AI tính từ số đo của tối đa 28 ngày trước, mỗi ngày một mức. Đường này chỉ để so sánh.
+- **Ngưỡng cố định:** mỗi khung giờ một mức, giữ nguyên trong tháng, vẽ dạng bậc thang. Đường này chỉ để so sánh. Xem `NGUONG-CO-DINH-VA-TEN-GOI.md`.
 - **`enough_data = false`** có hai trường hợp, nên ghi chú thích khác nhau:
   - `value` trống: **"Thiếu số đo"**.
   - Có `value` nhưng `normal` trống: **"Chưa đủ dữ liệu lịch sử"**. Vẫn vẽ `value`. Đoạn trước 03/12 thuộc loại này.
@@ -109,20 +111,20 @@ Kết quả là 96 khung của ngày mới nhất. Muốn xem ngày D thì thay 
 
 ## 4. Số liệu đang có và khung mẫu
 
-Số đo có từ 23/11 đến 00:45 ngày 17/12/2026. Dải bình thường cần 7 ngày đủ số để học, nên có từ 00:00 ngày 03/12 với 34-DMA1; 00:00 ngày 03/12 với DMA 44.2; 00:00 ngày 03/12 với DMA 44.1 + 44.3 + 44.4.
+Số đo có từ 23/11 đến 00:45 ngày 17/12/2026. Dải bình thường cần 7 ngày đủ số để học, nên có từ 00:00 ngày 03/12 với 34-DMA1, DMA 44.1, DMA 44.2; từ 00:00 ngày 09/12 với DMA 44.3, DMA 44.4.
 
 FE vẽ đúng thì ra các số sau (lưu lượng 15 phút, m³/h):
 
 | DMA | Khung | Thực tế | Bình thường | Dải | Ngưỡng cố định | Chấm đỏ |
 |---|---|---|---|---|---|---|
-| 34-DMA1 | 07/12 12:00 | 5,16 | 6,44 | 5,11 – 7,77 | 2,92 – 10,04 | không |
-| 34-DMA1 | 06/12 15:30 | 5,20 | 6,34 | 5,29 – 7,39 | 2,80 – 10,16 | có |
-| DMA 44.2 | 07/12 12:00 | 23,60 | 27,64 | 16,06 – 39,22 | 1,39 – 48,13 | không |
-| DMA 44.2 | 04/12 22:15 | 29,52 | 23,36 | 15,45 – 31,27 | 1,98 – 46,10 | không |
-| DMA 44.1 + 44.3 + 44.4 | 07/12 12:00 | 34,80 | 33,36 | 22,78 – 43,94 | 0,00 – 68,23 | không |
-| DMA 44.1 + 44.3 + 44.4 | 04/12 06:45 | 53,32 | 43,80 | 34,41 – 53,19 | 0,00 – 65,97 | có |
+| 34-DMA1 | 07/12 12:00 | 5,16 | 6,44 | 5,11 – 7,77 | 5,65 – 7,07 | không |
+| 34-DMA1 | 06/12 15:30 | 5,20 | 6,34 | 5,29 – 7,39 | 5,65 – 7,07 | có |
+| DMA 44.2 | 07/12 12:00 | 23,60 | 27,64 | 16,06 – 39,22 | 13,69 – 35,39 | không |
+| DMA 44.2 | 04/12 22:15 | 29,52 | 23,36 | 15,45 – 31,27 | 1,29 – 30,71 | không |
+| DMA 44.1 | 10/12 12:00 | 4,08 | 4,72 | 0,00 – 9,75 | 0,24 – 7,84 | không |
+| DMA 44.1 | 05/12 23:45 | 9,88 | 3,04 | 0,00 – 7,69 | 0,00 – 11,20 | có |
 
-Số chấm đỏ từ 04/12 đến hết 10/12: 34-DMA1 có 11, DMA 44.2 có 0, DMA 44.1 + 44.3 + 44.4 có 11.
+Số chấm đỏ từ 04/12 đến hết 10/12: 34-DMA1 có 11, DMA 44.1 có 21, ba DMA còn lại có 0.
 
 ## 5. Sự kiện: BE đọc và gom cảnh báo
 
@@ -164,10 +166,15 @@ ORDER BY started_at_est;
 
 | Mã | DMA | Loại | Trạng thái | Bắt đầu | Kết thúc | Ghi chú của AI |
 |---|---|---|---|---|---|---|
-| `E-20261202-0001` | DMA 44.1 + 44.3 + 44.4 | `EXPLAINED` | `ENDED` | 02/12 22:15 | 03/12 08:45 | Áp lực giảm ở nhiều đồng hồ tổng cùng lúc, từ 22:15 02/12. Nhiều khả năng do nguồn cấp, không tính là nghi rò rỉ |
-| `E-20261202-0002` | DMA 44.2 | `EXPLAINED` | `ENDED` | 02/12 22:15 | 03/12 08:45 | Áp lực giảm ở nhiều đồng hồ tổng cùng lúc, từ 22:15 02/12. Nhiều khả năng do nguồn cấp, không tính là nghi rò rỉ |
+| `E-20261202-0001` | DMA 44.1 | `EXPLAINED` | `ENDED` | 02/12 22:15 | 03/12 08:45 | Áp lực giảm ở nhiều đồng hồ tổng cùng lúc, từ 22:15 02/12. Nhiều khả năng do nguồn cấp, không tính là nghi rò rỉ |
+| `E-20261202-0002` | DMA 44.4 | `EXPLAINED` | `ENDED` | 02/12 22:15 | 03/12 08:45 | Áp lực giảm ở nhiều đồng hồ tổng cùng lúc, từ 22:15 02/12. Nhiều khả năng do nguồn cấp, không tính là nghi rò rỉ |
+| `E-20261202-0003` | DMA 44.3 | `EXPLAINED` | `ENDED` | 02/12 22:15 | 03/12 08:45 | Áp lực giảm ở nhiều đồng hồ tổng cùng lúc, từ 22:15 02/12. Nhiều khả năng do nguồn cấp, không tính là nghi rò rỉ |
+| `E-20261202-0004` | DMA 44.2 | `EXPLAINED` | `ENDED` | 02/12 22:15 | 03/12 08:45 | Áp lực giảm ở nhiều đồng hồ tổng cùng lúc, từ 22:15 02/12. Nhiều khả năng do nguồn cấp, không tính là nghi rò rỉ |
+| `E-20261206-0001` | DMA 44.1 | `LEAK` | `CLOSE_SUGGESTED` | 06/12 03:00 |  | Lưu lượng đã trở về khoảng bình thường |
 | `E-20261211-0001` | DMA 44.2 | `LEAK` | `ONGOING` | 05/12 01:00 |  | Lưu lượng ban đêm cao hơn mức bình thường 0,8 m³/h, từ đêm 05/12 |
-| `E-20261217-0001` | DMA 44.1 + 44.3 + 44.4 | `DATA_ERROR` | `ONGOING` | 16/12 23:00 |  | Đồng hồ tổng 70201 mất tín hiệu từ 23:00 16/12 |
+| `E-20261211-0002` | DMA 44.1 | `DATA_ERROR` | `ONGOING` | 11/12 15:00 |  | Đồng hồ tổng 70401 mất tín hiệu từ 15:00 11/12 |
+| `E-20261211-0003` | DMA 44.4 | `DATA_ERROR` | `ONGOING` | 11/12 15:00 |  | Đồng hồ tổng 70401 mất tín hiệu từ 15:00 11/12 |
+| `E-20261217-0001` | DMA 44.1 | `DATA_ERROR` | `ONGOING` | 16/12 23:00 |  | Đồng hồ tổng 70201 mất tín hiệu từ 23:00 16/12 |
 | `E-20261217-0002` | DMA 44.2 | `DATA_ERROR` | `ONGOING` | 16/12 23:00 |  | Đồng hồ tổng 70201 mất tín hiệu từ 23:00 16/12 |
 
 Đây là kết quả chạy lại dữ liệu cũ, **chưa được kiểm tra hiện trường**. Dùng để thử luồng cảnh báo, không giao việc cho đội hiện trường.
@@ -185,7 +192,7 @@ curl -X POST http://10.0.0.73:8090/ai/v1/notify \
 ```
 
 - `data_until` là **đầu khung 15 phút gần nhất đã kết thúc và đã có số**, không phải giờ hiện tại.
-- Gửi lại cùng một mốc thì nhận lại `run_id` cũ, AI không chạy lại. Mốc trong ví dụ đã được phân tích, nên dùng để thử kết nối: trả `202` và `run_id` 8077.
+- Gửi lại cùng một mốc thì nhận lại `run_id` cũ, AI không chạy lại. Mốc trong ví dụ đã được phân tích, nên dùng để thử kết nối: trả `202` và `run_id` 10097.
 - Thiếu hoặc sai khoá thì trả `401`. Đang bảo trì thì trả `503`, BE không cần gửi lại.
 - `health` đang trả `DEGRADED` vì eKMap chưa có số mới. Có số lại thì về `OK`.
 

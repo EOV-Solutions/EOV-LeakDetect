@@ -64,10 +64,10 @@ def test_leak_opens_freezes_normal_suggests_close_and_ends():
         status = con.execute("SELECT data_status FROM ai.dma_status WHERE company_id = %s AND dma_id = %s",
                              (c.id, c.d1)).fetchone()[0]
     assert frozen < 5.5 and coded > 96 and status == "OK"
-    with connect() as con:   # one band per day: opening and closing the leak never change it halfway through a day
+    with connect() as con:   # one step per period of the day: opening and closing the leak never change it halfway through a day
         split = con.execute("SELECT meter_code, quantity, (ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::date FROM ai.series"
                             " WHERE company_id = %s AND grain = '15m' AND fixed_upper IS NOT NULL GROUP BY 1, 2, 3"
-                            " HAVING max(fixed_upper) - min(fixed_upper) > 1e-9", (c.id,)).fetchall()
+                            " HAVING count(DISTINCT fixed_upper) > 5", (c.id,)).fetchall()
     assert split == []
 
     mark, viol, acts = fake_be_state(c.id)
@@ -218,3 +218,36 @@ def test_supply_loss_without_op_log_is_explained_not_leak():
     assert not versions(c.id, c.d1)                                # M1 is on another network
     with connect() as con:                                         # the app shades event_code as a suspected leak
         assert con.execute("SELECT count(*) FROM ai.series WHERE company_id = %s AND event_code IS NOT NULL", (c.id,)).fetchone()[0] == 0
+
+
+def test_past_data_sent_again_today_is_used_and_not_called_late():
+    """Live run on old marks: received_at (now) is months after the frames; the run must still see them."""
+    c = Company(days=10, seed=11)
+    c.load()
+    with connect() as con:
+        con.execute("UPDATE app_dev.v_ai_readings SET received_at = now() WHERE company_id = %s", (c.id,))
+    co = RunCoordinator(c.id, background=False)
+    marks = [DAY0 + 9 * D + pd.Timedelta(f"{h}h") for h in (6, 7)]
+    for T in marks:
+        co.notify(aware(T), None)
+        co.drain()
+    assert [o.status for o in co.outcomes] == ["SUCCEEDED"] * 2
+    with connect() as con:
+        n, last = con.execute("SELECT count(*) FILTER (WHERE normal IS NOT NULL), max(ts) FILTER (WHERE value IS NOT NULL) FROM ai.series"
+                              " WHERE company_id = %s AND meter_code = 'M1' AND quantity = 'flow' AND grain = '15m'", (c.id,)).fetchone()
+    assert n > 0 and last == aware(marks[-1])
+    assert not [v for v in versions(c.id) if v["change_reason"] == "LATE_DATA" or v["kind"] == "DATA_ERROR"]
+
+
+def test_red_dot_reads_as_outside_at_two_decimals():
+    c = Company(days=16, seed=12)
+    c.add_flow("M1", DAY0 + 13 * D + pd.Timedelta("10h"), DAY0 + 13 * D + pd.Timedelta("10h30min"), 3.0)
+    c.load()
+    drive(c.id, DAY0 + 9 * D, DAY0 + 15 * D, every="24h")
+    with connect() as con:
+        rows, red, wrong = con.execute(
+            "SELECT count(*), count(*) FILTER (WHERE is_anomaly), count(*) FILTER (WHERE is_anomaly IS DISTINCT FROM"
+            " (round(value::numeric, 2) > upper::numeric OR round(value::numeric, 2) < lower::numeric)"
+            " OR lower::numeric <> round(lower::numeric, 2) OR upper::numeric <> round(upper::numeric, 2))"
+            " FROM ai.series WHERE company_id = %s AND normal IS NOT NULL AND value IS NOT NULL", (c.id,)).fetchone()
+    assert rows > 1000 and red > 0 and wrong == 0

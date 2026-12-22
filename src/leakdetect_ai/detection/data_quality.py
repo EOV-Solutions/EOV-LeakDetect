@@ -103,7 +103,7 @@ def flow_faults(code: str, flow: pd.Series, one_way: bool, p: dict, data_until: 
         ref = np.nanmedian(np.vstack([before, nxt]), axis=0)
         dev = np.abs(v - ref)
         # the next frame must be back near the old level: the first frame of a real burst is not a spike
-        spike = ((dev > p["spike_c"] * h.sig_diff) & (dev > 0.3 * np.abs(ref))
+        spike = ((dev > p["spike_c"] * h.sig_diff) & (dev > p["spike_frac"] * np.abs(ref)) & (dev > p["spike_min_m3h"])
                  & (np.abs(v - h.slot_med) > 0.3 * np.abs(h.slot_med)) & (np.abs(nxt - level) < 0.5 * np.abs(v - level)))
         zero = (v <= p["zero_frac"] * h.slot_med) & (h.slot_med >= p["zero_min_m3h"])
         negative = (v < p["negative_tolerance"]) if one_way else np.zeros(len(v), bool)

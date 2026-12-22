@@ -6,7 +6,7 @@ from leakdetect_ai.detection.data_quality import common_mode, flow_faults, press
 from leakdetect_ai.detection.event_rules import day15_triggers, mw_p, night_opening, night_trend
 from leakdetect_ai.detection.method_spec import PARAMS
 from leakdetect_ai.detection.normal_band import band_2b_res, fixed_level, night_2a_mad, slot_labels
-from leakdetect_ai.detection.series_engine import LearnCtx, SeriesDef, SeriesKey, compute
+from leakdetect_ai.detection.series_engine import LearnCtx, SeriesDef, SeriesKey, compute, fixed_by_period
 
 P15 = dict(PARAMS["normal_15m"], periods=PARAMS["profile_periods"]["default"])
 
@@ -133,6 +133,25 @@ def test_first_frame_of_a_burst_is_not_a_spike():
     assert faults(v) == []
 
 
+def test_a_net_flow_with_tiny_negatives_has_no_limit_below_zero():
+    v = meter(30) - 4.9                                         # low at night, near 0
+    v = v.clip(lower=0.0)
+    lows = []
+    for dip in (-0.2, -3.0):                                    # meter error; water really flowing back
+        w = v.copy()
+        w.iloc[96 * 20 + 8] = dip
+        sd = SeriesDef(SeriesKey(None, "D", "flow"), w.index[0], [("A", 1), ("B", -1)], False)
+        lows.append(compute(sd, w, LearnCtx(), PARAMS, w.index[96 * 24], w.index[-1], 3).frames["lower"].min())
+    assert lows[0] == 0.0 > lows[1]
+
+
+def test_small_steps_of_a_nearly_closed_meter_are_not_spikes():
+    v = meter() * 0 + 0.08                                      # one pulse per frame = 0.04 m³/h
+    v += np.random.default_rng(1).integers(0, 2, len(v)) * 0.04
+    v.iloc[96 * 9 + 40] = 0.2
+    assert not [f for f in faults(v) if f.kind == "SPIKE"]
+
+
 def test_a_stuck_day_does_not_raise_the_stuck_limit():
     v = meter(14)
     for d in (8, 11):
@@ -185,3 +204,22 @@ def test_night_with_an_excluded_frame_is_not_valid():
     f = r.frames
     assert (f["fixed_upper"] > f["fixed_lower"]).all() and f["fixed_upper"].notna().all()
     assert set(r.profiles) == {last} and r.profiles[last]["day_type"] in ("WEEKDAY", "WEEKEND")
+
+
+def test_fixed_threshold_steps_by_period_and_holds_for_the_month():
+    idx = pd.date_range("2026-03-02", "2026-05-20", freq="15min", inclusive="left")
+    rng = np.random.default_rng(3)
+    level = np.where((idx.hour >= 1) & (idx.hour < 5), 5.0, 20.0) + np.where(idx >= "2026-04-10", 4.0, 0.0)
+    v = pd.Series(level + rng.normal(0, 0.3, len(idx)), index=idx)
+    sd = SeriesDef(SeriesKey("M", None, "flow"), idx[0], [("M", 1)], False)
+    periods = PARAMS["profile_periods"]["default"]
+    days = pd.date_range("2026-03-05", "2026-05-19")
+    out = fixed_by_period(v, sd, [], days, PARAMS, periods)
+    D = pd.Timestamp
+    assert D("2026-03-08") not in out and D("2026-03-09") in out                       # seven clean days first
+    for month in ("2026-03", "2026-04", "2026-05"):
+        lows = {tuple(out[d][0]) for d in days if d in out and f"{d:%Y-%m}" == month}
+        assert len(lows) == 1, month                                                   # same steps all month
+    lo, up = out[D("2026-04-20")]
+    assert len(set(up)) <= 5 and up[8] < 7 < 17 < lo[40]                                # night step far below the day step
+    assert out[D("2026-05-02")][1][40] > up[40] + 2                                     # new level enters on the 1st

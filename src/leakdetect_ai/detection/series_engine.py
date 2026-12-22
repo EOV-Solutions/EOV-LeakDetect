@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from leakdetect_ai.detection.model_line import day_line
-from leakdetect_ai.detection.normal_band import MODELS_NIGHT, _nanmedian, band_15m, fixed_level
+from leakdetect_ai.detection.normal_band import MODELS_NIGHT, _nanmedian, band_15m, fixed_level, shown, slot_labels
 
 DAY = pd.Timedelta("1D")
 
@@ -128,18 +128,52 @@ class SeriesResult:
     profiles: dict = field(default_factory=dict)   # day D → band of the day by slot (ai.normal_profile)
 
 
+def fixed_by_period(long: pd.Series, sd: SeriesDef, excluded: list[tuple], days, params: dict, periods: list) -> dict:
+    """day → (lower[96], upper[96]) of the fixed threshold: one step per period of the day, the same all month, from the 28
+    days before the 1st. A series with too few clean days by then keeps the steps of its first min_days clean days."""
+    lp, fp, labels = params["learning"], params["fixed_threshold"], slot_labels(periods)
+    bad = mask(long.index, excluded)
+    mat = long.where(~bad).to_numpy(dtype=float).reshape(-1, 96)
+    day0 = long.index[::96]
+    usable, present = (~bad).reshape(-1, 96).sum(axis=1), np.isfinite(mat).sum(axis=1)
+    valid = (present >= lp["day_min_frames"]) & (present >= lp["day_min_coverage"] * np.maximum(usable, 1)) \
+        & (day0 >= _day_start(sd.regime_start))
+    done, out = {}, {}
+    for D in days:
+        month = D.replace(day=1)
+        pick = np.flatnonzero(valid & (day0 >= month - pd.Timedelta(days=lp["window_days"])) & (day0 < month))
+        if len(pick) < lp["min_days"]:
+            pick = np.flatnonzero(valid & (day0 < D))[:lp["min_days"]]
+        if len(pick) < lp["min_days"]:
+            continue
+        key = (pick[0], pick[-1], len(pick))
+        if key not in done:
+            lo, up = np.empty(96), np.empty(96)
+            for name in dict.fromkeys(labels):
+                s = labels == name
+                lvl, sig = fixed_level(mat[pick][:, s], fp["floor_frac"])
+                lo[s], up[s] = lvl - fp["z"] * sig, lvl + fp["z"] * sig
+            done[key] = shown(lo), shown(up)
+        out[D] = done[key]
+    return out
+
+
 def compute(sd: SeriesDef, values: pd.Series, ctx: LearnCtx, params: dict, eval_from: pd.Timestamp,
-            data_until: pd.Timestamp, eval_nights: int, forecasts: dict | None = None) -> SeriesResult:
-    """forecasts: stored model forecasts of this series (context_end → q10/q50/q90); None or no usable one → 2b."""
+            data_until: pd.Timestamp, eval_nights: int, forecasts: dict | None = None,
+            long: pd.Series | None = None) -> SeriesResult:
+    """long: same values with the older history the fixed threshold needs (default: values).
+    forecasts: stored model forecasts of this series (context_end → q10/q50/q90); None or no usable one → 2b."""
     lp, np_, nb = params["learning"], params["night"], params["normal_night"]
-    fp, pp = params["fixed_threshold"], params["profile_periods"]
+    pp = params["profile_periods"]
     p15 = dict(params["normal_15m"], periods=pp.get(sd.key.meter_code or "default", pp["default"]))
     z15 = p15["z"][sd.key.quantity]
     idx = values.index
     learn_bad = mask(idx, ctx.learn_excluded)
     eval_bad = mask(idx, ctx.eval_excluded)
     clean = values.where(~learn_bad)
-    one_way = sd.key.quantity == "pressure" or not clean.min() < p15["never_negative_from"]
+    # an inlet − outlet flow dips slightly below 0 from meter error: small against its own size, so still never negative
+    dip = min(p15["never_negative_from"], -p15["never_negative_frac"] * clean.quantile(0.99))
+    one_way = sd.key.quantity == "pressure" or not clean.min() < dip
     least = 0.0 if one_way else -np.inf          # lowest limit worth showing
     slots = idx.hour * 4 + idx.minute // 15
     days = idx.normalize()
@@ -164,8 +198,7 @@ def compute(sd: SeriesDef, values: pd.Series, ctx: LearnCtx, params: dict, eval_
         if line is None and day_type != "ALL" and \
                 ((win.index.dayofweek >= 5) == (D.dayofweek >= 5)).sum() < p15["same_day_type_sure"]:
             also = band_15m(a_np, win.index, D, dict(p15, same_day_type_min=len(win) + 1), sd.exact_slot)[:2]
-        lvl, fsig = fixed_level(a_np, fp["floor_frac"])
-        return {"normal": normal, "sigma": sigma, "day_type": day_type, "fixed": (lvl, fsig),
+        return {"normal": normal, "sigma": sigma, "day_type": day_type,
                 "learned": (a_np, win.index), "also": also, "from_model": line is not None, "n_days": len(sel), "learned_from": sel.index.min(), "learned_to": sel.index.max() + DAY}
 
     fidx = idx[(idx >= eval_from) & (idx <= data_until)]
@@ -174,6 +207,7 @@ def compute(sd: SeriesDef, values: pd.Series, ctx: LearnCtx, params: dict, eval_
     col = {c: np.full(len(fidx), np.nan) for c in ("normal", "sigma", "ref_normal", "fixed_lower", "fixed_upper")}
     regime_short = False
     profiles = {}
+    fixed = fixed_by_period(values if long is None else long, sd, ctx.learn_excluded, days[at].unique(), params, p15["periods"])
     unsure = np.zeros(len(fidx), dtype=bool)        # not above the second line
     for D in days[at].unique():
         sel = np.asarray(days[at] == D)
@@ -184,10 +218,10 @@ def compute(sd: SeriesDef, values: pd.Series, ctx: LearnCtx, params: dict, eval_
             if band["also"] is not None:
                 n2, s2 = (x[s] for x in band["also"])
                 unsure[sel] = ~(val[sel] > n2 + params["day15_rule"]["z"] * s2)
-            lvl, fsig = band["fixed"]
-            col["fixed_lower"][sel], col["fixed_upper"][sel] = lvl - fp["z"] * fsig, lvl + fp["z"] * fsig
-            profiles[D] = dict(band, least=least, lower=np.maximum(band["normal"] - z15 * band["sigma"], least),
-                               upper=band["normal"] + z15 * band["sigma"])
+            if D in fixed:
+                col["fixed_lower"][sel], col["fixed_upper"][sel] = (x[s] for x in fixed[D])
+            profiles[D] = dict(band, least=least, lower=np.maximum(shown(band["normal"] - z15 * band["sigma"]), least),
+                               upper=shown(band["normal"] + z15 * band["sigma"]))
         elif sd.regime_start > D - pd.Timedelta(days=lp["window_days"]):
             regime_short = True
         if ctx.ref_window_end is not None:
@@ -197,13 +231,13 @@ def compute(sd: SeriesDef, values: pd.Series, ctx: LearnCtx, params: dict, eval_
                 if rb is not None:
                     col["ref_normal"][rs] = rb["normal"][slot[rs]]
     f = pd.DataFrame({"value": val, **col}, index=fidx)
-    f["lower"] = f["normal"] - z15 * f["sigma"]
-    f["upper"] = f["normal"] + z15 * f["sigma"]
+    f["lower"] = shown(f["normal"] - z15 * f["sigma"])
+    f["upper"] = shown(f["normal"] + z15 * f["sigma"])
     f["evaluable"] = ~eval_bad[at]
     has = f["value"].notna() & f["normal"].notna()
     f["enough"] = has
-    f["above"] = has & (f["value"] > f["upper"])
-    f["below"] = has & (f["value"] < f["lower"])
+    f["above"] = has & (shown(f["value"]) > f["upper"])
+    f["below"] = has & (shown(f["value"]) < f["lower"])
     f["anomaly"] = f["above"] | f["below"]
     r = (f["value"] - f["normal"]) / f["sigma"]
     for c in ("lower", "fixed_lower"):           # after the verdicts: only what is shown
@@ -244,13 +278,13 @@ def compute(sd: SeriesDef, values: pd.Series, ctx: LearnCtx, params: dict, eval_
             rb = night_band(D, ctx.ref_window_end)
             if rb:
                 nights.loc[D, "ref_normal"] = rb[0]
-    nights["lower"] = nights["normal"] - nb["z"] * nights["sigma"]
-    nights["upper"] = nights["normal"] + nb["z"] * nights["sigma"]
+    nights["lower"] = shown(nights["normal"] - nb["z"] * nights["sigma"])
+    nights["upper"] = shown(nights["normal"] + nb["z"] * nights["sigma"])
     nights["enough"] = nights["value"].notna() & nights["normal"].notna()
     ev = nights["eval_value"].notna() & nights["normal"].notna()
     nights["evaluable"] = ev
-    nights["above"] = ev & (nights["eval_value"] > nights["upper"])
-    nights["below"] = ev & (nights["eval_value"] < nights["lower"])
-    nights["anomaly"] = nights["enough"] & ((nights["value"] > nights["upper"]) | (nights["value"] < nights["lower"]))
+    nights["above"] = ev & (shown(nights["eval_value"]) > nights["upper"])
+    nights["below"] = ev & (shown(nights["eval_value"]) < nights["lower"])
+    nights["anomaly"] = nights["enough"] & ((shown(nights["value"]) > nights["upper"]) | (shown(nights["value"]) < nights["lower"]))
     nights["lower"] = nights["lower"].clip(lower=least)
     return SeriesResult(f, nights, night_values, regime_short, profiles)

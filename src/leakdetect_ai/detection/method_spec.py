@@ -7,7 +7,7 @@ import json
 
 from leakdetect_ai.settings import env
 
-METHOD_VERSION = "hn-2026.12.22-rules4"
+METHOD_VERSION = "hn-2026.12.22-rules7"
 
 PARAMS: dict = {
     "learning": {
@@ -29,6 +29,7 @@ PARAMS: dict = {
         # σ is pooled per period of the day (profile_periods of the meter), then ramps from one period to the next over
         # ± this many frames: water use changes gradually, a step would judge 04:45 and 05:00 very differently
         "sigma_ramp_frames": 4,
+        "never_negative_frac": 0.03,   # nor below −3 % of its high flow (99th percentile)
         "never_negative_from": -0.05,  # a flow that never went below this gets no band limit below 0; pressure never does
         "z": {"flow": 3.2, "pressure": 2.1},
         "flow_source": "2b_res",       # or a model of ai.model_forecast; days without a usable forecast fall back to 2b
@@ -36,9 +37,10 @@ PARAMS: dict = {
         "model_line": {"max_age_days": 2, "sigma_scale": 0.84},
     },
     "normal_night": {"model": "2a_mad", "floor_frac": 0.03, "z": 3.0},
-    # comparison line only (fixed_lower/upper), never used for is_anomaly: median of the window's values ± z·σ
+    # comparison line only (fixed_lower/upper), never used for is_anomaly: per period of the day (profile_periods), median ± z·σ
+    # of the 28 days before the 1st of the month, kept all month
     "fixed_threshold": {"z": 2.0, "floor_frac": 0.03},
-    # periods of the day: σ of the band, ai.normal_profile, ai.period_summary; meter series by meter_code, else "default"
+    # periods of the day: σ of the band, the fixed threshold, ai.normal_profile, ai.period_summary; meter series by meter_code, else "default"
     "profile_periods": {
         "default": [["01:00", "05:00", "NIGHT"], ["05:00", "09:00", "MORNING_PEAK"], ["09:00", "17:00", "DAY"],
                     ["17:00", "22:00", "EVENING_PEAK"], ["22:00", "01:00", "LATE"]],
@@ -79,7 +81,8 @@ PARAMS: dict = {
     },
     # bước 3.3; stuck limit learned per meter = max(stuck_min_frames, longest run of its past 28 days + 2)
     "data_rules": {"history_min_days": 3, "history_day_coverage": 0.9, "stuck_min_frames": 4, "gap_frames": 4,
-                   "spike_c": 8.0, "zero_frac": 0.02, "zero_min_m3h": 0.5, "negative_tolerance": -0.05,
+                   "spike_c": 8.0, "spike_frac": 0.5, "spike_min_m3h": 0.5,
+                   "zero_frac": 0.02, "zero_min_m3h": 0.5, "negative_tolerance": -0.05,
                    "pressure_low_frac": 0.5, "pressure_min_m": 5.0,
                    "supply_tail_frames": 16},   # 4 h: refill after the 02–03/12 loss (the only case seen so far)
     "run": {"recheck_days": 3, "eval_nights": 12, "detect_budget_s": 300},

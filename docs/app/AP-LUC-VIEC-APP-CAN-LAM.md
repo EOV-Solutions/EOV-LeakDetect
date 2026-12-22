@@ -74,20 +74,20 @@ ORDER BY period_start;
 
 | Đồng hồ | Lúc | Thực tế | Bình thường | Khoảng bình thường | Ngưỡng cố định | Điểm bất thường |
 |---|---|---|---|---|---|---|
-| 70201 | 16/12 18:00 | 19,85 | 19,11 | 17,91 – 20,31 | 18,81 – 21,71 | không |
-| 70201 | 03/12 01:00 | 7,56 | 20,56 | 19,26 – 21,86 | 18,75 – 21,47 | có |
-| 70101 | 16/12 03:00 | 22,08 | 21,55 | 20,19 – 22,91 | 19,93 – 22,48 | không |
-| 81087 | 16/12 12:00 | 1,08 | 1,06 | 0,00 – 2,21 | 0,00 – 4,51 | không |
+| 70201 | 16/12 18:00 | 19,85 | 19,11 | 17,91 – 20,31 | 18,03 – 20,34 | không |
+| 70201 | 03/12 01:00 | 7,56 | 20,56 | 19,26 – 21,86 | 19,38 – 21,86 | có |
+| 70101 | 16/12 03:00 | 22,08 | 21,55 | 20,19 – 22,91 | 19,90 – 22,44 | không |
+| 81087 | 16/12 12:00 | 1,08 | 1,06 | 0,00 – 2,21 | 0,25 – 2,66 | không |
 
 **Bảng khung giờ, đồng hồ 70201, ngày 16/12 (m):**
 
 | Khung giờ | Bình thường | Khoảng bình thường | Thực tế | Chênh lệch | Phút bất thường | `status` |
 |---|---|---|---|---|---|---|
-| Ban đêm 01:00 | 20,9 | 19,6 – 22,2 | 21,4 | +2,4% | 0 | `NORMAL` |
-| Cao điểm ngày 05:00 | 20,1 | 18,8 – 21,3 | 20,6 | +2,8% | 0 | `NORMAL` |
-| Ban ngày 09:00 | 20,5 | 19,2 – 21,8 | 20,9 | +2,1% | 0 | `NORMAL` |
-| Cao điểm đêm 17:00 | 19,4 | 18,2 – 20,7 | 20,2 | +3,9% | 0 | `NORMAL` |
-| Ban đêm 22:00 | 20,4 | 19,1 – 21,7 | trống | trống | 0 | `INSUFFICIENT` |
+| Ban đêm 01:00 | 20,88 | 19,57 – 22,20 | 21,38 | +2,4% | 0 | `NORMAL` |
+| Cao điểm ngày 05:00 | 20,07 | 18,80 – 21,33 | 20,63 | +2,8% | 0 | `NORMAL` |
+| Ban ngày 09:00 | 20,50 | 19,20 – 21,79 | 20,92 | +2,1% | 0 | `NORMAL` |
+| Cao điểm đêm 17:00 | 19,43 | 18,21 – 20,65 | 20,18 | +3,9% | 0 | `NORMAL` |
+| Ban đêm 22:00 | 20,43 | 19,14 – 21,71 | trống | trống | 0 | `INSUFFICIENT` |
 
 **Ngày nên mở để thử:**
 - **03/12, đồng hồ 70201 hoặc 70101:** áp lực giảm mạnh, khung 01:00 có `status = 'EXCLUDED'`, `note` là "Áp lực giảm do nguồn cấp".
@@ -101,6 +101,7 @@ ORDER BY period_start;
 | 2 | Thêm biểu đồ "Áp lực" vào tab Phân tích của đồng hồ tổng | Có |
 | 3 | Thêm "Áp lực theo khung giờ": biểu đồ một ngày và bảng | Có |
 | 4 | Không tạo cảnh báo và không đổi màu vùng DMA theo áp lực | Có |
-| 5 | Trên màn hình vùng DMA, thêm lối mở nhanh sang áp lực của đồng hồ vào | Nên có |
+| 5 | Hiện hai chữ số thập phân, theo `SO-THAP-PHAN.md` | Có |
+| 6 | Trên màn hình vùng DMA, thêm lối mở nhanh sang áp lực của đồng hồ vào | Nên có |
 
 Cần Hawacom xác nhận: đơn vị áp lực của đồng hồ 81087 (34-DMA1). Số ở đây khoảng 2, còn Kim Nỗ khoảng 20.

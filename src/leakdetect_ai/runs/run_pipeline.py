@@ -130,12 +130,17 @@ def execute_run(company: str, run_id: int, data_until, as_of=None, params: dict 
     """fail_on: test hook — raise inside the transaction ('run') or inside one DMA ('<dma_id>')."""
     t0 = time.monotonic()
     data_until = naive(data_until)
-    as_of = naive(as_of) if as_of is not None else data_until + 2 * FRAME
+    # as_of is the run's clock (event times, codes). A live run also uses everything already received, however late: after
+    # an outage, or when past data is sent again, received_at is long after the frame.
+    known_at = None
+    if as_of is None:
+        as_of, known_at = data_until + 2 * FRAME, pd.Timestamp.now(tz=TZ).tz_localize(None)
+    as_of = naive(as_of)
     with connect() as con:
         try:
             version, stored_params = ensure_current(con, company)
             p = params or stored_params
-            outcome = _run(con, company, run_id, data_until, as_of, p, version, fail_on, replay_lag)
+            outcome = _run(con, company, run_id, data_until, as_of, p, version, fail_on, replay_lag, known_at=known_at)
             seq = _next_seq(con, company)
             status = "PARTIAL" if outcome["dma_failed"] else "SUCCEEDED"
             con.execute("UPDATE ai.run SET status = %s, seq = %s, finished_at = clock_timestamp(), dma_failed = %s,"
@@ -179,30 +184,35 @@ def analyse_flow(company: str, data_until, as_of, days: int, replay_lag=None) ->
     return out
 
 
-def _run(con, company, run_id, data_until, as_of, p, version, fail_on, replay_lag=None, flow_only=False) -> dict:
+def _run(con, company, run_id, data_until, as_of, p, version, fail_on, replay_lag=None, flow_only=False,
+         known_at=None) -> dict:
     rp, lp = p["run"], p["learning"]
+    live, known_at = known_at is not None, max(as_of, known_at or as_of)
     mapping = app_views.meter_dma(con, company, as_of)
     defs, detect, invalid = build_series(mapping, p)
     # whole days: the band of a day changes when a leak opens or closes, and must not change halfway through the day
     eval_from = (data_until - pd.Timedelta(days=rp["recheck_days"]) + FRAME).normalize()
     hist_start = (data_until - pd.Timedelta(days=rp["recheck_days"] + rp["eval_nights"] + lp["window_days"] + 2)).normalize()
-    idx = pd.date_range(hist_start, data_until.normalize() + DAY - FRAME, freq="15min")
-    rd = app_views.readings(con, company, hist_start, data_until, as_of, replay_lag)
-    values = frame_values(rd, defs, idx)
-    oplogs = app_views.op_logs(con, company, as_of)
-    closures = app_views.closures(con, company, as_of)
+    # the fixed threshold of a month is learned before its 1st day
+    long_start = min(hist_start, eval_from.replace(day=1) - pd.Timedelta(days=lp["window_days"]))
+    rd = app_views.readings(con, company, long_start, data_until, known_at, replay_lag)
+    long = frame_values(rd, defs, pd.date_range(long_start, data_until.normalize() + DAY - FRAME, freq="15min"))
+    values = {k: v[v.index >= hist_start] for k, v in long.items()}
+    idx, rd = pd.date_range(hist_start, data_until.normalize() + DAY - FRAME, freq="15min"), rd[rd["measured_at"] >= hist_start]
+    oplogs = app_views.op_logs(con, company, as_of, known_at)
+    closures = app_views.closures(con, company, known_at)
     events, reasons_seen, merged = load_events(con, company)
     if flow_only:                         # may look back: an event detected later was not known then
         events = {c: e for c, e in events.items() if e["detected_at"] <= as_of}
     source = p["normal_15m"].get("flow_source", "2b_res")   # method rows stored before the model line lack it
     forecasts = {} if source == "2b_res" else load_forecasts(con, company, source, hist_start, data_until)
-    prev = con.execute("SELECT max(data_until) FROM ai.run WHERE company_id = %s AND status IN ('SUCCEEDED','PARTIAL')"
-                       " AND run_id IS DISTINCT FROM %s::bigint", (company, run_id)).fetchone()[0]
-    prev = naive(prev) if prev else None
+    prev = con.execute("SELECT data_until, started_at FROM ai.run WHERE company_id = %s AND status IN ('SUCCEEDED','PARTIAL')"
+                       " AND run_id IS DISTINCT FROM %s::bigint ORDER BY data_until DESC LIMIT 1", (company, run_id)).fetchone()
     late_meters = set()
-    if prev is not None and len(rd):
+    if prev is not None and len(rd):      # late: a frame the previous run already covered, received since
+        prev_until, prev_started = map(naive, prev)
         late = rd[(rd["received_at"] - rd["measured_at"] - FRAME > pd.Timedelta(minutes=p["events"]["late_after_minutes"]))
-                  & (rd["received_at"] > prev + FRAME)]
+                  & (rd["measured_at"] <= prev_until) & (rd["received_at"] > (prev_started if live else prev_until + FRAME))]
         late_meters = set(late["meter_code"])
 
     meter_dmas = mapping.groupby("meter_code")["dma_id"].apply(set).to_dict() if len(mapping) else {}
@@ -258,7 +268,7 @@ def _run(con, company, run_id, data_until, as_of, p, version, fail_on, replay_la
                               closures[closures["dma_id"] == dma] if len(closures) else closures, p)
         ctxs[k] = ctx
         results[k] = compute(sd, values[k], ctx, p, eval_from, data_until, rp["eval_nights"],
-                             forecasts.get(series_id(k)) if k.quantity == "flow" else None)
+                             forecasts.get(series_id(k)) if k.quantity == "flow" else None, long[k])
 
     for sd in defs:
         if sd.key.quantity == "flow":

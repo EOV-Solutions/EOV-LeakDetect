@@ -14,7 +14,7 @@ Ngày: 22/12/2026. Theo hợp đồng AI – App bản 1.1 ([hợp đồng](../a
 | `ai.period_summary` | Mỗi khung giờ của mỗi ngày một dòng: bình thường, khoảng bình thường, thực tế, đánh giá. Lưu lượng và áp lực, chỉ để hiển thị (`detection/period_summary.py`) |
 | `ai.method` | Phương pháp và mọi tham số (`method_spec.py`) |
 | `ai.dma_status` | `OK` hoặc `INSUFFICIENT` kèm lý do |
-| Sự kiện (`ai.event_version`) | Luật chốt từ bước 3.1–3.4, bản `hn-2026.12.22-rules4`. Xem mục 2b |
+| Sự kiện (`ai.event_version`) | Luật chốt từ bước 3.1–3.4, bản `hn-2026.12.22-rules7`. Xem mục 2b |
 | BE giả | Nhận tin "đã chạy xong", đọc `ai.*` theo `seq`, ghi việc BE thật sẽ làm |
 
 ## 2. Dải bình thường (bước 2.2)
@@ -24,7 +24,7 @@ Ngày: 22/12/2026. Theo hợp đồng AI – App bản 1.1 ([hợp đồng](../a
 - **BD75 (81087, 34-DMA1)** cấp nước theo lịch: dùng đúng khung giờ, mọi ngày. Áp lực BD75 chỉ hiển thị, không dùng để báo.
 - **Đêm:** trung vị số đo 01:00–04:45. Hợp lệ khi có ít nhất 14 trên 16 khung và không có khung nào bị loại (nhật ký vận hành, lỗi số). Mức bình thường: trung vị tối đa 28 đêm hợp lệ trước đó (ít nhất 7), z = 3.
 - **Ngày học được** khi có ít nhất 48 khung và ít nhất 90% số khung không bị loại. Nhờ vậy những ngày số thưa trước 26/11 không được học.
-- **Ngưỡng cố định:** một mức cho cả ngày = trung vị mọi số của 28 ngày ± 2 × độ phân tán. Chỉ để so; chấm đỏ (`is_anomaly`) chỉ theo dải học được.
+- **Ngưỡng cố định:** mỗi khung giờ một mức = trung vị ± 2 × độ phân tán của khung đó, lấy từ 28 ngày trước ngày 1 của tháng, giữ cả tháng. Chỉ để so; chấm đỏ (`is_anomaly`) chỉ theo dải học được.
 - **Giai đoạn trong ngày** (`ai.normal_profile.period`): Kim Nỗ 01–05 NIGHT, 05–09 MORNING_PEAK, 09–17 DAY, 17–22 EVENING_PEAK, 22–01 LATE. BD75 theo lịch cấp: 22:15–06:15 NIGHT, 06:15–10:15 MORNING_PEAK, 10:15–16:15 DAY, 16:15–22:15 EVENING_PEAK.
 - **Tổng hợp theo khung giờ** (`ai.period_summary`): mức bình thường là trung bình đường 15 phút của khung. Khoảng = ± 3 (áp lực 2,1) × độ dao động của trung bình khung (tính từ các ngày đã học, bỏ từng ngày ra để đoán nó), tối thiểu 3%. Thiếu hơn 25% số đo thì không đánh giá.
 - **Tính lại trọn ngày:** mỗi lần chạy xét lại từ 00:00 của ngày cách 3 ngày trước, nên một ngày luôn chỉ có một mức.

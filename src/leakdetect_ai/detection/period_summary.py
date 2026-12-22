@@ -10,7 +10,7 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from leakdetect_ai.detection.normal_band import _nanmedian, _stack
+from leakdetect_ai.detection.normal_band import _nanmedian, _stack, shown
 
 FRAME = pd.Timedelta("15min")
 
@@ -70,7 +70,7 @@ def summarize(f: pd.DataFrame, profiles: dict, labels: np.ndarray, names: dict, 
             if np.isfinite(sigma):
                 r["normal"] = float(nm[w][pick].mean())
                 half = p["z"][quantity] * max(sigma, p["floor_frac"] * abs(r["normal"]))
-                r["lower"], r["upper"] = max(r["normal"] - half, profiles[D]["least"]), r["normal"] + half
+                r["lower"], r["upper"] = max(shown(r["normal"] - half), profiles[D]["least"]), shown(r["normal"] + half)
             if not enough:
                 continue
             r["value"] = float(v[w][pick if r["normal"] is not None else has].mean())
@@ -79,5 +79,5 @@ def summarize(f: pd.DataFrame, profiles: dict, labels: np.ndarray, names: dict, 
             elif r["normal"] is not None:
                 if abs(r["normal"]) > 1e-6:
                     r["deviation_pct"] = 100 * (r["value"] - r["normal"]) / abs(r["normal"])
-                r["status"] = "HIGH" if r["value"] > r["upper"] else "LOW" if r["value"] < r["lower"] else "NORMAL"
+                r["status"] = "HIGH" if shown(r["value"]) > r["upper"] else "LOW" if shown(r["value"]) < r["lower"] else "NORMAL"
     return out

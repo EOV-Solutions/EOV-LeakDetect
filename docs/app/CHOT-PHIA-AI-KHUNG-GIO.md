@@ -112,8 +112,8 @@ Hai phần chính là ban ngày và ban đêm, mỗi phần có một cao điể
 
 ## 5. Số mới trên DB, app cần để ý
 
-- `seq` và `run_id` tiếp tục tăng, từ 6058. `seq` mới nhất là 8077. App đang có mốc 0 nên đọc từ đầu, không phải sửa gì.
-- **Sự kiện đang có:** `E-20261211-0001` (`LEAK`, DMA 44.2), `E-20261202-0001` và `E-20261202-0002` (`EXPLAINED`), `E-20261217-0001` và `E-20261217-0002` (`DATA_ERROR`). Chỉ `E-20261205-0001` bị bỏ, các mã khác giữ nguyên.
+- `seq` và `run_id` tiếp tục tăng, từ 8078. `seq` mới nhất là 10097. App đang có mốc 0 nên đọc từ đầu, không phải sửa gì.
+- **Sự kiện đang có:** xem `TRA-LOI-TACH-DMA.md` mục 4.
 - Vùng gộp và DMA 44.2 đang là "Thiếu dữ liệu", vì đồng hồ tổng 70201 mất tín hiệu từ 23:00 16/12.
-- `ai.method` có phiên bản mới `hn-2026.12.22-rules4`, tên và mô tả luật theo bảng thuật ngữ chung.
+- `ai.method` có phiên bản mới `hn-2026.12.22-rules7`, tên và mô tả luật theo bảng thuật ngữ chung.
 - Vì tính lại toàn bộ, câu `note` của **mọi** sự kiện đều theo câu chữ mới, không còn câu cũ.

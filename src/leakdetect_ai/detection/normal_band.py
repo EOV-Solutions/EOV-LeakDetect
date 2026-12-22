@@ -16,6 +16,11 @@ import pandas as pd
 MAD_K = 1.4826
 
 
+def shown(x):
+    """Two decimals, as the app shows them. Limits are stored and compared this way, so a red dot always reads as outside."""
+    return np.round(x, 2)
+
+
 def mad_sigma(a: np.ndarray) -> float:
     a = a[~np.isnan(a)]
     return float(MAD_K * np.median(np.abs(a - np.median(a)))) if len(a) else np.nan
@@ -71,7 +76,7 @@ def band_15m(mat: np.ndarray, days: pd.DatetimeIndex, D: pd.Timestamp, p: dict, 
 
 
 def fixed_level(mat: np.ndarray, floor_frac: float) -> tuple[float, float]:
-    """Fixed threshold (comparison line only): one level = median of every value of the window,
+    """Fixed threshold (comparison line only) of one period of the day: level = median of every value given,
     σ = 1.4826·MAD of them, floor floor_frac·|level|."""
     lvl = float(_nanmedian(mat))
     return lvl, max(mad_sigma(mat.ravel()), floor_frac * abs(lvl))
