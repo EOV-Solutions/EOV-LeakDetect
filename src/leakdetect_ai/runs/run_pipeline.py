@@ -62,6 +62,13 @@ def _next_seq(con, company: str) -> int:
                        " DO UPDATE SET last_seq = ai.seq_counter.last_seq + 1 RETURNING last_seq", (company,)).fetchone()[0]
 
 
+def fail_run(con, company: str, run_id: int) -> int:
+    seq = _next_seq(con, company)
+    con.execute("UPDATE ai.run SET status = 'FAILED', seq = %s, finished_at = clock_timestamp(), dma_failed = %s"
+                " WHERE run_id = %s", (seq, json.dumps([{"dma_id": None, "error": "INTERNAL"}]), run_id))
+    return seq
+
+
 def _event_snapshot(row: dict) -> dict:
     e = {k: row[k] for k in EVENT_COLS + ["changed_at", "version"]}
     for k in TS_COLS:
@@ -152,10 +159,7 @@ def execute_run(company: str, run_id: int, data_until, as_of=None, params: dict 
         except Exception:
             con.rollback()
             log.error("run %s failed:\n%s", run_id, traceback.format_exc())
-            seq = _next_seq(con, company)
-            con.execute("UPDATE ai.run SET status = 'FAILED', seq = %s, finished_at = clock_timestamp(),"
-                        " dma_failed = %s WHERE run_id = %s",
-                        (seq, json.dumps([{"dma_id": None, "error": "INTERNAL"}]), run_id))
+            seq = fail_run(con, company, run_id)
             con.commit()
             return RunOutcome(company, run_id, seq, "FAILED", data_until, [], 0, time.monotonic() - t0)
 

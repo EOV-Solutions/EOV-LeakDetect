@@ -3,7 +3,8 @@ notifies that arrive while a run is busy are merged into ONE next run and all ge
 
 The next run's id is reserved from ai.run's identity sequence when it is queued; the ai.run row is inserted
 only when it starts (ai.run has no QUEUED status). A queued run lives in memory: if the service restarts,
-it is lost, and the next notify (every 5 min) covers it.
+it is lost, and the next notify (every 5 min) covers it. A run cut off by a restart is closed as FAILED
+(fail_unfinished), and a mark whose run FAILED runs again, under a new run_id, when notified again.
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ import pandas as pd
 
 from leakdetect_ai.service.be_client import report_run_finished
 from leakdetect_ai.db import connect
-from leakdetect_ai.runs.run_pipeline import RunOutcome, create_run, execute_run, reserve_run_id
+from leakdetect_ai.runs.run_pipeline import RunOutcome, create_run, execute_run, fail_run, reserve_run_id
 from leakdetect_ai.vn_time import aware, naive
 
 log = logging.getLogger("leakdetect_ai.coordinator")
@@ -27,6 +28,16 @@ class Pending:
     run_id: int
     data_until: pd.Timestamp
     as_of: pd.Timestamp | None
+
+
+def fail_unfinished(company: str) -> None:
+    """At service start: runs still RUNNING belong to a process that is gone."""
+    with connect() as con:
+        for (rid,) in con.execute("SELECT run_id FROM ai.run WHERE company_id = %s AND status = 'RUNNING' ORDER BY run_id",
+                                  (company,)).fetchall():
+            fail_run(con, company, rid)
+            log.warning("run %s was cut off by a restart: FAILED", rid)
+        con.commit()
 
 
 class RunCoordinator:
@@ -54,7 +65,7 @@ class RunCoordinator:
                     return p.run_id
             with connect() as con:
                 row = con.execute("SELECT run_id FROM ai.run WHERE company_id = %s AND kind = 'DETECT'"
-                                  " AND data_until = %s", (self.company, aware(du))).fetchone()
+                                  " AND data_until = %s AND status <> 'FAILED'", (self.company, aware(du))).fetchone()
                 if row:
                     return row[0]
                 if self.pending is not None:      # merge: queued run moves to the newest mark
@@ -66,7 +77,7 @@ class RunCoordinator:
                 if self.running is None:
                     covering = con.execute(
                         "SELECT run_id FROM ai.run WHERE company_id = %s AND kind = 'DETECT' AND data_until >= %s"
-                        " ORDER BY data_until LIMIT 1", (self.company, aware(du))).fetchone()
+                        " AND status <> 'FAILED' ORDER BY data_until LIMIT 1", (self.company, aware(du))).fetchone()
                     if covering:                  # a late notify for a mark already analysed
                         return covering[0]
                 rid = reserve_run_id(con)

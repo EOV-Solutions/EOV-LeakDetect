@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import threading
 from datetime import datetime
 
 import pandas as pd
@@ -16,7 +17,7 @@ from pydantic import BaseModel
 
 from leakdetect_ai.admin import maintenance_flag
 from leakdetect_ai.db import connect
-from leakdetect_ai.runs.run_coordinator import RunCoordinator
+from leakdetect_ai.runs.run_coordinator import RunCoordinator, fail_unfinished
 from leakdetect_ai.settings import config, env
 from leakdetect_ai.vn_time import aware, naive
 
@@ -33,14 +34,17 @@ class Notify(BaseModel):
 def create_app(coordinators: dict[str, RunCoordinator] | None = None, now=None) -> FastAPI:
     app = FastAPI(title="LeakDetect AI")
     coords = coordinators if coordinators is not None else {}
+    lock = threading.Lock()
     clock = now or (lambda: pd.Timestamp.now(tz="Asia/Ho_Chi_Minh").tz_localize(None))
     if not env("AI_API_KEY", ""):
         log.warning("AI_API_KEY is empty: notify accepts any caller (dev only)")
 
     def coordinator(company: str) -> RunCoordinator:
-        if company not in coords:
-            coords[company] = RunCoordinator(company)
-        return coords[company]
+        with lock:
+            if company not in coords:
+                fail_unfinished(company)
+                coords[company] = RunCoordinator(company)
+            return coords[company]
 
     @app.post("/ai/v1/notify", status_code=202)
     def notify(body: Notify, x_api_key: str | None = Header(default=None)):

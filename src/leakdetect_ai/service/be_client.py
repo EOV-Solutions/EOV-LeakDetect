@@ -31,7 +31,11 @@ def post_run_finished(url: str, key: str, body: dict, retries: int = RETRIES, wa
                 if r.status == 200:
                     return True
                 log.warning("run-finished %s: HTTP %s (try %d/%d)", body["run_id"], r.status, attempt, retries)
-        except (urllib.error.URLError, TimeoutError) as e:
+        except urllib.error.HTTPError as e:
+            log.warning("run-finished %s: HTTP %s (try %d/%d)", body["run_id"], e.code, attempt, retries)
+            if 400 <= e.code < 500:               # wrong key or body: the same call would fail again
+                break
+        except (OSError, TimeoutError) as e:
             log.warning("run-finished %s: %s (try %d/%d)", body["run_id"], e, attempt, retries)
         if attempt < retries:
             time.sleep(wait_s)

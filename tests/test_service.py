@@ -7,6 +7,8 @@ import pandas as pd
 from fastapi.testclient import TestClient
 
 from conftest import DAY0, Company
+from leakdetect_ai.db import connect
+from leakdetect_ai.runs.run_pipeline import create_run
 from leakdetect_ai.service import be_client
 from leakdetect_ai.runs import run_coordinator
 from leakdetect_ai.runs.run_coordinator import RunCoordinator
@@ -71,6 +73,50 @@ def test_notify_idempotent_and_coalesced(monkeypatch, tmp_path):
     (tmp_path / "MAINT").unlink()
     h = cl.get("/ai/v1/health", params={"company_id": c.id}).json()
     assert h["last_data_until"] == iso(T[3]) and h["status"] == "DEGRADED" and h["lag_minutes"] > 60   # replayed past
+
+
+def test_failed_or_cut_off_mark_runs_again(monkeypatch):
+    c = Company(days=10, seed=8)
+    c.load()
+    real = run_coordinator.execute_run
+    monkeypatch.setattr(run_coordinator, "execute_run", lambda *a, **k: real(*a, **dict(k, fail_on="run")))
+    co = RunCoordinator(c.id, background=False)
+    T = DAY0 + 9 * D
+    first = co.notify(T)
+    co.drain()
+    monkeypatch.setattr(run_coordinator, "execute_run", real)
+    second = co.notify(T)
+    co.drain()
+    assert [o.status for o in co.outcomes] == ["FAILED", "SUCCEEDED"] and second != first
+    assert co.outcomes[1].seq > co.outcomes[0].seq
+    assert co.notify(T) == second                                # done: no third run
+
+    with connect() as con:                                       # the service dies in the middle of the next mark
+        cut = create_run(con, c.id, T + pd.Timedelta("15min"))
+        con.commit()
+    run_coordinator.fail_unfinished(c.id)
+    co = RunCoordinator(c.id, background=False)
+    again = co.notify(T + pd.Timedelta("15min"))
+    assert again != cut and co.drain()[0].status == "SUCCEEDED"
+
+
+def test_be_delivery_does_not_repeat_a_refused_call():
+    calls = []
+
+    class H401(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            calls.append(1)
+            self.send_response(401)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H401)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    assert be_client.post_run_finished(f"http://127.0.0.1:{srv.server_address[1]}/x", "k", {"run_id": 1}, wait_s=0) is False
+    srv.shutdown()
+    assert len(calls) == 1
 
 
 def test_be_delivery_retries_then_succeeds():
