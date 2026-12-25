@@ -2,12 +2,15 @@
 
 Changing a value = new METHOD_VERSION; the pipeline and the contract do not change. Values are NOT final:
 they are the research picks of 21/12/2026 (docs/phan-tich/buoc-2-1 … buoc-3-4).
+PARAMS is the same for every site; facts about one network (config/sites.yaml) are merged in by for_site().
 """
 import json
+import logging
 
-from leakdetect_ai.settings import env
+from leakdetect_ai.settings import config, env
 
-METHOD_VERSION = "hn-2026.12.22-rules7"
+log = logging.getLogger("leakdetect_ai.method")
+METHOD_VERSION = "hn-2026.12.24-rules8"
 
 PARAMS: dict = {
     "learning": {
@@ -15,6 +18,7 @@ PARAMS: dict = {
         "min_days": 7,                 # fewer clean days → no band (enough_data = false)
         "day_min_frames": 48,          # a day needs ≥ 48 usable frames (sparse pre-26/11 days have ~48 of 96 → out)
         "day_min_coverage": 0.9,       # … and ≥ 90 % of its non-excluded frames present
+        "repair_days_after": 1,        # days with a repair, and this many after, are not learned
         "meter_flow": "fwd_minus_rev",  # meter flow = flow_m3h − coalesce(flow_rev_m3h, 0)
     },
     "night": {"start_hour": 1, "end_hour": 5, "value": "median", "min_frames": 14},
@@ -24,7 +28,7 @@ PARAMS: dict = {
         "same_day_type_min": 2,        # fewer same-type days in window → all days. 2: any 7 clean days in a row hold a
                                        # whole weekend, so a new DMA never judges a Saturday by its weekdays
         "same_day_type_sure": 3,       # with fewer, the leak rule also needs the flow above the all-days line
-        "exact_slot_meters": ["81087"],  # supply-scheduled (34-DMA1): exact slot, all days
+        "exact_slot_meters": [],       # sites.yaml: supply-scheduled meters, exact slot, all days
         "floor_frac": 0.03,
         # σ is pooled per period of the day (profile_periods of the meter), then ramps from one period to the next over
         # ± this many frames: water use changes gradually, a step would judge 04:45 and 05:00 very differently
@@ -37,15 +41,19 @@ PARAMS: dict = {
         "model_line": {"max_age_days": 2, "sigma_scale": 0.84},
     },
     "normal_night": {"model": "2a_mad", "floor_frac": 0.03, "z": 3.0},
-    # comparison line only (fixed_lower/upper), never used for is_anomaly: per period of the day (profile_periods), median ± z·σ
-    # of the 28 days before the 1st of the month, kept all month
-    "fixed_threshold": {"z": 2.0, "floor_frac": 0.03},
-    # periods of the day: σ of the band, the fixed threshold, ai.normal_profile, ai.period_summary; meter series by meter_code, else "default"
+    # comparison line only (fixed_lower/upper), never used for is_anomaly: one step per period of the day, learned from the
+    # 28 days before the 1st of the month, kept all month.
+    # flow: each series' own periods and own 1st–99th percentile, the lower limit let out by 10 % of that range.
+    # pressure: profile_periods, median ± z·σ (percentiles were crossed more often). docs/phan-tich/nguong-rieng-tung-dma.md
+    "fixed_threshold": {
+        "flow": {"percentiles": [1, 99], "lower_margin": 0.10, "floor_frac": 0.03,
+                 "own_periods": {"count": 5, "min_slots": 6}},      # besides the night hours; supply-scheduled meters keep theirs
+        "pressure": {"z": 2.0, "floor_frac": 0.03},
+    },
+    # periods of the day: σ of the band, the fixed threshold of pressure, ai.normal_profile, ai.period_summary; "default", plus the meters with a supply schedule (sites.yaml)
     "profile_periods": {
         "default": [["01:00", "05:00", "NIGHT"], ["05:00", "09:00", "MORNING_PEAK"], ["09:00", "17:00", "DAY"],
                     ["17:00", "22:00", "EVENING_PEAK"], ["22:00", "01:00", "LATE"]],
-        "81087": [["22:15", "06:15", "NIGHT"], ["06:15", "10:15", "MORNING_PEAK"], ["10:15", "16:15", "DAY"],
-                  ["16:15", "22:15", "EVENING_PEAK"]],          # 34-DMA1 supply schedule steps
     },
     # the app's wording: day 05–17 and night 17–05, each with one peak inside
     "period_names": {
@@ -54,7 +62,7 @@ PARAMS: dict = {
     },
     # ai.period_summary, display only: band of the period mean = normal ± z·σ; below min_coverage of the frames → no verdict
     "period_summary": {"z": {"flow": 3.0, "pressure": 2.1}, "floor_frac": 0.03, "min_coverage": 0.75},
-    "pressure_display_only": ["81087"],   # BD75 pressure: series and band shown, never used for events/urgent/faults
+    "pressure_display_only": [],       # sites.yaml: pressure shown with its band, never used for events/urgent/faults
     # bước 3.1: Mann–Whitney, last 7 valid nights higher than the 28 before them
     "night_rule": {"alpha": 0.01, "recent": 7, "before": 28, "before_min": 7, "onset_nights": 21, "floor_frac": 0.03,
                    "recent_max_span_days": 14,
@@ -91,6 +99,19 @@ PARAMS: dict = {
 MODEL_LINES = {"chronos2": "Chronos-2"}
 
 
+def for_site(params: dict, company_id: str) -> dict:
+    """params with the site's own facts (config/sites.yaml)."""
+    meters = (config("sites").get(str(company_id)) or {}).get("meters", {})
+    unknown = {k for m in meters.values() for k in m} - {"supply_schedule", "pressure_display_only"}
+    if unknown:
+        raise ValueError(f"config/sites.yaml: unknown {', '.join(sorted(unknown))}")
+    schedule = {m: x["supply_schedule"] for m, x in meters.items() if x.get("supply_schedule")}
+    return dict(params,
+                normal_15m=dict(params["normal_15m"], exact_slot_meters=list(schedule)),
+                profile_periods={**params["profile_periods"], **schedule},
+                pressure_display_only=[m for m, x in meters.items() if x.get("pressure_display_only")])
+
+
 def with_flow_source(source: str) -> tuple[str, dict, str]:
     """(method_version, params, description) with the 15-min flow line taken from `source` (AI_NORMAL_15M in .env)."""
     if source == "2b_res":
@@ -119,15 +140,18 @@ RULES = [
 ]
 
 DESCRIPTION = ("Dải bình thường 2b_res (15 phút, z lưu lượng 3,2, áp lực 2,1) và 2a (đêm, z 3) theo bước 2.2; ngưỡng cố "
-               "định chỉ để so (±2·σ). Luật sự kiện theo bước 3.1–3.4: NIGHT_MW, DAY15_K4M4, URGENT_PRESSURE, DATA_RULE.")
+               "định chỉ để so (lưu lượng: khung giờ riêng, khoảng 1–99% số đo của từng chuỗi; áp lực: ±2·σ). Luật sự kiện theo bước 3.1–3.4: NIGHT_MW, DAY15_K4M4, URGENT_PRESSURE, DATA_RULE.")
 
 
 def ensure_current(con, company_id: str) -> tuple[str, dict]:
     """Register METHOD_VERSION for the company (idempotent) and make it current."""
     version, params, description = with_flow_source(env("AI_NORMAL_15M", "") or "2b_res")
+    params = for_site(params, company_id)
     row = con.execute("SELECT method_version, params FROM ai.method WHERE company_id = %s AND is_current",
                       (company_id,)).fetchone()
     if row and row[0] == version:
+        if row[1] != params:
+            log.warning("%s: parameters differ from the stored %s, which stays in force; raise METHOD_VERSION", company_id, version)
         return row[0], row[1]
     con.execute("UPDATE ai.method SET is_current = false WHERE company_id = %s AND is_current", (company_id,))
     con.execute("INSERT INTO ai.method (company_id, method_version, is_current, description, params, rules)"

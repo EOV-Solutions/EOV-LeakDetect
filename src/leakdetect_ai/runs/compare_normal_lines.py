@@ -14,7 +14,7 @@ import pandas as pd
 
 from leakdetect_ai.db import connect
 from leakdetect_ai.detection.event_rules import day15_triggers
-from leakdetect_ai.detection.method_spec import MODEL_LINES, PARAMS
+from leakdetect_ai.detection.method_spec import MODEL_LINES, PARAMS, for_site
 from leakdetect_ai.detection.series_engine import compute
 from leakdetect_ai.runs.run_pipeline import analyse_flow, load_forecasts, series_id
 from leakdetect_ai.settings import config
@@ -40,6 +40,7 @@ def caught(f: pd.DataFrame, usual: np.ndarray, n: int, frac: float, rng, reps: i
 
 
 def report(company: str, until: pd.Timestamp, days: int) -> pd.DataFrame:
+    params = for_site(PARAMS, company)
     a = analyse_flow(company, until, until + 2 * FRAME, days, replay_lag=pd.Timedelta("20min"))
     with connect() as con:
         stored = {m: load_forecasts(con, company, m, a["eval_from"] - pd.Timedelta(days=40), until)
@@ -47,10 +48,10 @@ def report(company: str, until: pd.Timestamp, days: int) -> pd.DataFrame:
     rows = []
     for dma, k in a["detect"].items():
         sd, values, ctx = a["series"][k]
-        bands = {"2b_res": compute(sd, values, ctx, PARAMS, a["eval_from"], until, 1)}
+        bands = {"2b_res": compute(sd, values, ctx, params, a["eval_from"], until, 1)}
         for m, fc in stored.items():
             if series_id(k) in fc:
-                bands[m] = compute(sd, values, ctx, PARAMS, a["eval_from"], until, 1, fc[series_id(k)])
+                bands[m] = compute(sd, values, ctx, params, a["eval_from"], until, 1, fc[series_id(k)])
         from_model = [{d for d, b in r.profiles.items() if b["from_model"]} for m, r in bands.items() if m != "2b_res"]
         both = set.intersection(*from_model) if from_model else set()
         for m, r in bands.items():

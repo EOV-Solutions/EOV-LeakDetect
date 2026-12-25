@@ -17,9 +17,9 @@ from leakdetect_ai.runs import app_views
 from leakdetect_ai.detection.data_quality import common_mode, flow_faults, pressure_faults, pressure_low, supply_losses
 from leakdetect_ai.db import connect
 from leakdetect_ai.detection.event_lifecycle import OPEN, DmaInput, Lifecycle
-from leakdetect_ai.detection.method_spec import PARAMS, ensure_current
+from leakdetect_ai.detection.method_spec import PARAMS, ensure_current, for_site
 from leakdetect_ai.detection.normal_band import hhmm_slot, slot_labels
-from leakdetect_ai.detection.period_summary import summarize
+from leakdetect_ai.detection.period_summary import COARSE_LEN, coarse, summarize
 from leakdetect_ai.detection.series_engine import DAY, LearnCtx, SeriesKey, build_series, compute, frame_values, mask
 from leakdetect_ai.vn_time import FRAME, TZ, aware, naive, naive_col
 
@@ -132,6 +132,18 @@ def _ranges_for(oplogs: pd.DataFrame, dmas: set, meters: set) -> list[tuple]:
     return [(r.start_at, r.end_at) for r in o.itertuples()]
 
 
+def _repair_ranges(oplogs: pd.DataFrame, closures: pd.DataFrame, dmas: set, meters: set, days_after: int) -> list[tuple]:
+    """Whole days with a repair, and `days_after` more: op logs of type repair, and repairs reported on an alert, whether or
+    not AI had an event for it. Only left out of learning; the days are still judged."""
+    out = []
+    if len(oplogs):
+        out += _ranges_for(oplogs[oplogs["op_type"] == "repair"], dmas, meters)
+    if len(closures):
+        c = closures[closures["dma_id"].isin(dmas) & closures["repaired_at"].notna()]
+        out += [(t, t) for t in c["repaired_at"]]
+    return [(a.normalize(), b.normalize() + (1 + days_after) * DAY) for a, b in out]
+
+
 def execute_run(company: str, run_id: int, data_until, as_of=None, params: dict | None = None,
                 fail_on: str | None = None, replay_lag=None) -> RunOutcome:
     """fail_on: test hook — raise inside the transaction ('run') or inside one DMA ('<dma_id>')."""
@@ -178,17 +190,17 @@ def load_forecasts(con, company: str, model: str, since, until) -> dict[str, dic
     return out
 
 
-def analyse_flow(company: str, data_until, as_of, days: int, replay_lag=None) -> dict:
-    """Read-only: flow series of the last `days` days as known at as_of, with their learning context.
+def analyse_flow(company: str, data_until, as_of, days: int, replay_lag=None, pressure=False) -> dict:
+    """Read-only: flow (and pressure) series of the last `days` days as known at as_of, with their learning context.
     {"series": {key: (SeriesDef, values, LearnCtx)}, "detect": {dma_id: key}, "names": {dma_id: name}, "eval_from"}"""
-    p = dict(PARAMS, run=dict(PARAMS["run"], recheck_days=days))
+    p = dict(for_site(PARAMS, company), run=dict(PARAMS["run"], recheck_days=days))
     with connect() as con:
-        out = _run(con, company, None, naive(data_until), naive(as_of), p, None, None, replay_lag, flow_only=True)
+        out = _run(con, company, None, naive(data_until), naive(as_of), p, None, None, replay_lag, read_only="all" if pressure else "flow")
         con.rollback()
     return out
 
 
-def _run(con, company, run_id, data_until, as_of, p, version, fail_on, replay_lag=None, flow_only=False,
+def _run(con, company, run_id, data_until, as_of, p, version, fail_on, replay_lag=None, read_only=None,
          known_at=None) -> dict:
     rp, lp = p["run"], p["learning"]
     live, known_at = known_at is not None, max(as_of, known_at or as_of)
@@ -206,7 +218,7 @@ def _run(con, company, run_id, data_until, as_of, p, version, fail_on, replay_la
     oplogs = app_views.op_logs(con, company, as_of, known_at)
     closures = app_views.closures(con, company, known_at)
     events, reasons_seen, merged = load_events(con, company)
-    if flow_only:                         # may look back: an event detected later was not known then
+    if read_only:                         # may look back: an event detected later was not known then
         events = {c: e for c, e in events.items() if e["detected_at"] <= as_of}
     source = p["normal_15m"].get("flow_source", "2b_res")   # method rows stored before the model line lack it
     forecasts = {} if source == "2b_res" else load_forecasts(con, company, source, hist_start, data_until)
@@ -267,6 +279,9 @@ def _run(con, company, run_id, data_until, as_of, p, version, fail_on, replay_la
         bad = explained_ranges(meters) + fault_ranges(meters, k.quantity)
         ctx = LearnCtx(learn_excluded=list(bad), eval_excluded=list(bad))
         if k.quantity == "flow":
+            dmas = det_of.get(k) or set().union(*(meter_dmas.get(m, set()) for m in meters))
+            ctx.learn_excluded += _repair_ranges(oplogs, closures, dmas, meters, lp.get("repair_days_after", 0))
+        if k.quantity == "flow":
             for dma in det_of.get(k, set()):
                 _leak_context(ctx, [e for e in events.values() if e["dma_id"] == dma and e["kind"] == "LEAK"],
                               closures[closures["dma_id"] == dma] if len(closures) else closures, p)
@@ -277,9 +292,12 @@ def _run(con, company, run_id, data_until, as_of, p, version, fail_on, replay_la
     for sd in defs:
         if sd.key.quantity == "flow":
             analyse(sd)
-    if flow_only:
-        return {"series": {sd.key: (sd, values[sd.key], ctxs[sd.key]) for sd in defs if sd.key.quantity == "flow"},
+
+    def analysed() -> dict:
+        return {"series": {sd.key: (sd, values[sd.key], ctxs[sd.key]) for sd in defs if sd.key in ctxs},
                 "detect": detect, "names": dict(zip(mapping["dma_id"], mapping["dma_name"])), "eval_from": eval_from}
+    if read_only == "flow":
+        return analysed()
     for code in meter_dmas:              # pressure faults need to know when the meter's own flow is high (a burst)
         if code in shown_only:
             continue
@@ -290,6 +308,8 @@ def _run(con, company, run_id, data_until, as_of, p, version, fail_on, replay_la
     for sd in defs:
         if sd.key.quantity == "pressure":
             analyse(sd)
+    if read_only:
+        return analysed()
     faults = {m: [f for f in fs if f.end > eval_from] for m, fs in all_faults.items()}
     for g, ms in net_meters.items():     # network-wide low pressure (by band) cancels the urgent flag
         low = pd.DataFrame({m: results[SeriesKey(m, None, "pressure")].frames["low"] for m in ms})
@@ -339,7 +359,9 @@ def _run(con, company, run_id, data_until, as_of, p, version, fail_on, replay_la
             log.error("run %s dma %s failed:\n%s", run_id, dma, traceback.format_exc())
             dma_failed.append({"dma_id": dma, "error": "INTERNAL"})
 
-    _write_series(con, company, run_id, results, detect, events)
+    by_length = {sd.key: coarse(results[sd.key].frames, results[sd.key].profiles, data_until, p, sd.exact_slot, sd.key.quantity,
+                                _of(p["profile_periods"], sd.key.meter_code or "default")) for sd in defs}
+    _write_series(con, company, run_id, results, by_length, detect, events)
     for dma, k in detect.items():
         touched = [e for e, _ in versions if e["dma_id"] == dma]
         if touched:
@@ -476,17 +498,19 @@ def _retag_older_series(con, company: str, k: SeriesKey, leaks: list[tuple], tou
     con.execute(f"""
         UPDATE ai.series s SET event_code = w.code
         FROM (SELECT x.ts, x.grain, (SELECT l.code FROM unnest(%s::text[], %s::timestamptz[], %s::timestamptz[]) l(code, a, b)
-                                     WHERE x.at >= l.a AND x.at < l.b ORDER BY l.a DESC LIMIT 1) AS code
-              FROM (SELECT ts, grain, event_code, ts + CASE grain WHEN 'night' THEN interval '1 hour' ELSE interval '0' END AS at
+                                     WHERE x.till >= l.a AND x.at < l.b ORDER BY l.a DESC LIMIT 1) AS code
+              FROM (SELECT ts, grain, event_code, ts + CASE grain WHEN 'night' THEN interval '1 hour' ELSE interval '0' END AS at,
+                           ts + CASE grain WHEN 'night' THEN interval '1 hour' WHEN '1h' THEN interval '59 min'
+                                WHEN '1d' THEN interval '23:59' ELSE interval '0' END AS till
                     FROM ai.series WHERE company_id = %s AND {col} = %s AND quantity = 'flow') x
-              WHERE x.ts < %s AND (x.at >= %s OR x.event_code = ANY(%s))) w
+              WHERE x.ts < %s AND (x.till >= %s OR x.event_code = ANY(%s))) w
         WHERE s.company_id = %s AND s.{col} = %s AND s.quantity = 'flow' AND s.grain = w.grain AND s.ts = w.ts
           AND s.event_code IS DISTINCT FROM w.code""",
                 ([c for c, _, _ in leaks], [aware(a) for _, a, _ in leaks], [aware(b) for _, _, b in leaks],
                  company, val, aware(before), aware(since), codes, company, val))
 
 
-def _write_series(con, company, run_id, results, detect, events) -> None:
+def _write_series(con, company, run_id, results, by_length, detect, events) -> None:
     code_at: dict[SeriesKey, list] = {}
     for dma, k in detect.items():
         code_at.setdefault(k, []).extend(_leak_ranges(events, dma))
@@ -494,14 +518,14 @@ def _write_series(con, company, run_id, results, detect, events) -> None:
     nh = pd.Timedelta(hours=1)
     for k, res in results.items():
         ranges = code_at.get(k, [])
-        for grain, df in (("15m", res.frames), ("night", res.nights if k.quantity == "flow" else None)):
+        for grain, df in (("15m", res.frames), ("night", res.nights if k.quantity == "flow" else None), *by_length[k].items()):
             if df is None or df.empty:
                 continue
             df = df[df["value"].notna() | df["normal"].notna()]
             ts = df.index + (nh if grain == "night" else pd.Timedelta(0))
             code = np.full(len(df), None, dtype=object)
             for c, a, b in ranges:
-                code[(ts >= a) & (ts < b)] = c
+                code[(ts + COARSE_LEN[grain] > a if grain in COARSE_LEN else ts >= a) & (ts < b)] = c
             nums = [_floats(df[c]) if c in df else [None] * len(df)
                     for c in ("value", "normal", "lower", "upper", "fixed_lower", "fixed_upper", "ref_normal")]
             head = (company, k.meter_code, k.dma_id, k.quantity, grain)

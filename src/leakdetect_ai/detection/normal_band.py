@@ -82,6 +82,40 @@ def fixed_level(mat: np.ndarray, floor_frac: float) -> tuple[float, float]:
     return lvl, max(mad_sigma(mat.ravel()), floor_frac * abs(lvl))
 
 
+def fixed_range(mat: np.ndarray, percentiles: list, lower_margin: float, floor_frac: float) -> tuple[float, float]:
+    """Fixed threshold of one period as the usual range of its values, the lower limit let out by lower_margin of the range;
+    never closer than floor_frac to the median (a very steady flow)."""
+    lo, up = np.nanpercentile(mat, percentiles)
+    lvl = float(_nanmedian(mat))
+    least = floor_frac * abs(lvl)
+    return min(float(lo - lower_margin * (up - lo)), lvl - least), max(float(up), lvl + least)
+
+
+@lru_cache(maxsize=256)
+def own_periods(profile: tuple, night: tuple, count: int, min_slots: int) -> np.ndarray:
+    """Period number per 15-min slot, cut where this day curve (96 values) changes: the night slots [a, b) are one period,
+    the rest is split in `count` periods of ≥ min_slots with the least squared error around their means. Cuts fall on half hours."""
+    a, b = night
+    x = np.roll(np.asarray(profile, dtype=float), -b)[:96 - (b - a)].reshape(-1, 2).mean(axis=1)
+    n, least = len(x), -(-min_slots // 2)
+    s1, s2 = np.r_[0, x.cumsum()], np.r_[0, (x * x).cumsum()]
+    cost, back = np.full((count + 1, n + 1), np.inf), np.zeros((count + 1, n + 1), dtype=int)
+    cost[0, 0] = 0.0
+    for k in range(1, count + 1):
+        for j in range(least * k, n + 1):
+            i = np.arange(least * (k - 1), j - least + 1)
+            c = cost[k - 1, i] + (s2[j] - s2[i]) - (s1[j] - s1[i]) ** 2 / (j - i)
+            m = int(np.argmin(c))
+            cost[k, j], back[k, j] = c[m], i[m]
+    out, j = np.zeros(96, dtype=int), n
+    for k in range(count, 0, -1):
+        i = back[k, j]
+        out[(b + np.arange(2 * i, 2 * j)) % 96] = k
+        j = i
+    out.flags.writeable = False            # shared by every caller
+    return out
+
+
 def hhmm_slot(t: str) -> int:
     h, m = map(int, t.split(":"))
     return h * 4 + m // 15

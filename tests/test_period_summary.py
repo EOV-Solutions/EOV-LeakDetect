@@ -2,13 +2,15 @@
 import numpy as np
 import pandas as pd
 
-from leakdetect_ai.detection.method_spec import PARAMS
+from leakdetect_ai.detection.method_spec import PARAMS, for_site
+from leakdetect_ai.settings import config
 from leakdetect_ai.detection.normal_band import band_2b_res, slot_labels
 from leakdetect_ai.detection.period_summary import segments, summarize
 from leakdetect_ai.detection.series_engine import LearnCtx, SeriesDef, SeriesKey, compute
 
 D = pd.Timestamp("2026-03-16")          # Monday
 DAY = pd.Timedelta("1D")
+HANOI = for_site(PARAMS, config("sources")["company_id"])
 P15 = dict(PARAMS["normal_15m"], periods=PARAMS["profile_periods"]["default"])
 
 
@@ -24,14 +26,14 @@ def day(change=None, code="default", band=True, days=3, until=None):
         change(f)
     f["anomaly"] = (f["value"] - f["normal"]).abs() > 3.2 * np.tile(sigma, days)
     prof = {D + i * DAY: {"learned": (mat, past), "least": 0.0} for i in range(days)} if band else {}
-    rows = summarize(f, prof, slot_labels(PARAMS["profile_periods"][code]), PARAMS["period_names"]["default"],
+    rows = summarize(f, prof, slot_labels(HANOI["profile_periods"][code]), PARAMS["period_names"]["default"],
                      until or idx[-1], PARAMS, False, lambda a, b: "Trùng thao tác vận hành")
     return {(r["period_start"].normalize(), r["period"]): r for r in rows}
 
 
 def test_segments_run_over_midnight():
     assert segments(slot_labels(PARAMS["profile_periods"]["default"]))[-1] == ("LATE", 88, 12)
-    assert ("NIGHT", 89, 32) in segments(slot_labels(PARAMS["profile_periods"]["81087"]))
+    assert ("NIGHT", 89, 32) in segments(slot_labels(HANOI["profile_periods"]["81087"]))
 
 
 def test_verdicts():

@@ -4,10 +4,12 @@ import pandas as pd
 
 from leakdetect_ai.detection.data_quality import common_mode, flow_faults, pressure_faults, pressure_low, supply_losses
 from leakdetect_ai.detection.event_rules import day15_triggers, mw_p, night_opening, night_trend
-from leakdetect_ai.detection.method_spec import PARAMS
-from leakdetect_ai.detection.normal_band import band_2b_res, fixed_level, night_2a_mad, slot_labels
+from leakdetect_ai.detection.method_spec import PARAMS, for_site
+from leakdetect_ai.settings import config
+from leakdetect_ai.detection.normal_band import band_2b_res, fixed_level, fixed_range, night_2a_mad, own_periods, slot_labels
 from leakdetect_ai.detection.series_engine import LearnCtx, SeriesDef, SeriesKey, compute, fixed_by_period
 
+HANOI = for_site(PARAMS, config("sources")["company_id"])
 P15 = dict(PARAMS["normal_15m"], periods=PARAMS["profile_periods"]["default"])
 
 
@@ -188,7 +190,7 @@ def test_fixed_level_and_profile_labels():
     assert lvl == 3.0 and abs(sig - 1.4826 * 1.0) < 1e-9
     kim = slot_labels(PARAMS["profile_periods"]["default"])
     assert kim[4] == "NIGHT" and kim[20] == "MORNING_PEAK" and kim[0] == "LATE" and None not in kim
-    bd = slot_labels(PARAMS["profile_periods"]["81087"])
+    bd = slot_labels(HANOI["profile_periods"]["81087"])
     assert bd[24] == "NIGHT" and bd[25] == "MORNING_PEAK" and bd[88] == "EVENING_PEAK" and bd[89] == "NIGHT" and None not in bd
 
 
@@ -214,12 +216,47 @@ def test_fixed_threshold_steps_by_period_and_holds_for_the_month():
     sd = SeriesDef(SeriesKey("M", None, "flow"), idx[0], [("M", 1)], False)
     periods = PARAMS["profile_periods"]["default"]
     days = pd.date_range("2026-03-05", "2026-05-19")
-    out = fixed_by_period(v, sd, [], days, PARAMS, periods)
+    out = fixed_by_period(v, sd, LearnCtx(), days, PARAMS, periods)
     D = pd.Timestamp
     assert D("2026-03-08") not in out and D("2026-03-09") in out                       # seven clean days first
     for month in ("2026-03", "2026-04", "2026-05"):
         lows = {tuple(out[d][0]) for d in days if d in out and f"{d:%Y-%m}" == month}
         assert len(lows) == 1, month                                                   # same steps all month
     lo, up = out[D("2026-04-20")]
-    assert len(set(up)) <= 5 and up[8] < 7 < 17 < lo[40]                                # night step far below the day step
+    assert len(set(up)) <= 6 and up[8] < 7 < 17 < lo[40]                                # night step far below the day step
     assert out[D("2026-05-02")][1][40] > up[40] + 2                                     # new level enters on the 1st
+
+
+def test_own_periods_follow_the_series():
+    x = np.full(96, 20.0)
+    x[4:20], x[20:26], x[26:50], x[70:88] = 5.0, 9.0, 30.0, 40.0
+    p = own_periods(tuple(x), (4, 20), 5, 6)
+    assert len(set(p)) == 6 and len(set(p[4:20])) == 1 and not set(p[4:20]) & set(np.delete(p, np.arange(4, 20)))
+    assert {4, 20, 26, 50, 70, 88} == {k for k in range(96) if p[k] != p[k - 1]} | {4}
+    y = x.copy()
+    y[50:60] = 30.0                                                     # another series, other cuts
+    p2 = own_periods(tuple(y), (4, 20), 5, 6)
+    assert p2[59] != p2[60] and p2[49] == p2[50]
+
+
+def test_fixed_range_is_the_usual_range():
+    v = np.linspace(10, 20, 1001).reshape(1, -1)
+    lo, up = fixed_range(v, [1, 99], 0.10, 0.03)
+    assert abs(up - 19.9) < 0.01 and abs(lo - (10.1 - 0.98)) < 0.01
+    assert fixed_range(np.full((2, 4), 5.0), [1, 99], 0.10, 0.03) == (4.85, 5.15)
+
+
+def test_fixed_threshold_supply_scheduled_pressure_and_open_leak():
+    idx = pd.date_range("2026-03-02", "2026-05-10", freq="15min", inclusive="left")
+    rng = np.random.default_rng(4)
+    h = idx.hour + idx.minute / 60
+    base = 20 + 10 * np.sin((h - 9) / 24 * 2 * np.pi) + rng.normal(0, 0.3, len(idx))
+    v = pd.Series(base + np.where(idx >= "2026-04-20", 6.0, 0.0), index=idx)
+    periods, D = PARAMS["profile_periods"]["default"], pd.Timestamp("2026-05-05")
+    shared = slot_labels(periods)
+    steps = lambda sd, ctx=LearnCtx(): fixed_by_period(v, sd, ctx, [D], PARAMS, periods)[D]
+    sd = lambda q, exact: SeriesDef(SeriesKey("M", None, q), idx[0], [("M", 1)], exact)
+    for s in (sd("flow", True), sd("pressure", False)):                                  # shared periods kept
+        assert all(len(set(steps(s)[1][shared == k])) == 1 for k in set(shared))
+    leak = LearnCtx(freeze_at=pd.Timestamp("2026-04-20 02:00"))
+    assert steps(sd("flow", False), leak)[1].max() < steps(sd("flow", False))[1].max() - 4   # leak days are not learned

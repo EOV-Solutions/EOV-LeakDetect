@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from leakdetect_ai.detection.model_line import day_line
-from leakdetect_ai.detection.normal_band import MODELS_NIGHT, _nanmedian, band_15m, fixed_level, shown, slot_labels
+from leakdetect_ai.detection.normal_band import MODELS_NIGHT, _nanmedian, band_15m, fixed_level, fixed_range, own_periods, shown, slot_labels
 
 DAY = pd.Timedelta("1D")
 
@@ -128,16 +128,21 @@ class SeriesResult:
     profiles: dict = field(default_factory=dict)   # day D → band of the day by slot (ai.normal_profile)
 
 
-def fixed_by_period(long: pd.Series, sd: SeriesDef, excluded: list[tuple], days, params: dict, periods: list) -> dict:
+def fixed_by_period(long: pd.Series, sd: SeriesDef, ctx: LearnCtx, days, params: dict, periods: list) -> dict:
     """day → (lower[96], upper[96]) of the fixed threshold: one step per period of the day, the same all month, from the 28
-    days before the 1st. A series with too few clean days by then keeps the steps of its first min_days clean days."""
-    lp, fp, labels = params["learning"], params["fixed_threshold"], slot_labels(periods)
-    bad = mask(long.index, excluded)
+    days before the 1st. A series with too few clean days by then keeps the steps of its first min_days clean days.
+    Flow: periods and limits of the series itself; `periods` for pressure and for supply-scheduled (exact-slot) series."""
+    lp, fp = params["learning"], params["fixed_threshold"][sd.key.quantity]
+    own, night = fp.get("own_periods"), tuple(params["night"][k] * 4 for k in ("start_hour", "end_hour"))
+    bad = mask(long.index, ctx.learn_excluded)
     mat = long.where(~bad).to_numpy(dtype=float).reshape(-1, 96)
     day0 = long.index[::96]
     usable, present = (~bad).reshape(-1, 96).sum(axis=1), np.isfinite(mat).sum(axis=1)
     valid = (present >= lp["day_min_frames"]) & (present >= lp["day_min_coverage"] * np.maximum(usable, 1)) \
         & (day0 >= _day_start(sd.regime_start))
+    if ctx.freeze_at is not None:              # days of an open leak are not usual ones
+        before = valid & (day0 < ctx.freeze_at.normalize())
+        valid = before if before.sum() >= lp["min_days"] else valid
     done, out = {}, {}
     for D in days:
         month = D.replace(day=1)
@@ -146,13 +151,21 @@ def fixed_by_period(long: pd.Series, sd: SeriesDef, excluded: list[tuple], days,
             pick = np.flatnonzero(valid & (day0 < D))[:lp["min_days"]]
         if len(pick) < lp["min_days"]:
             continue
-        key = (pick[0], pick[-1], len(pick))
+        key = tuple(pick)
         if key not in done:
+            learned, labels = mat[pick], slot_labels(periods)
+            if own and not sd.exact_slot:
+                curve = _nanmedian(learned, axis=0)
+                if np.isfinite(curve).all():
+                    labels = own_periods(tuple(curve), night, own["count"], own["min_slots"])
             lo, up = np.empty(96), np.empty(96)
             for name in dict.fromkeys(labels):
                 s = labels == name
-                lvl, sig = fixed_level(mat[pick][:, s], fp["floor_frac"])
-                lo[s], up[s] = lvl - fp["z"] * sig, lvl + fp["z"] * sig
+                if "percentiles" in fp:
+                    lo[s], up[s] = fixed_range(learned[:, s], fp["percentiles"], fp["lower_margin"], fp["floor_frac"])
+                else:
+                    lvl, sig = fixed_level(learned[:, s], fp["floor_frac"])
+                    lo[s], up[s] = lvl - fp["z"] * sig, lvl + fp["z"] * sig
             done[key] = shown(lo), shown(up)
         out[D] = done[key]
     return out
@@ -207,7 +220,7 @@ def compute(sd: SeriesDef, values: pd.Series, ctx: LearnCtx, params: dict, eval_
     col = {c: np.full(len(fidx), np.nan) for c in ("normal", "sigma", "ref_normal", "fixed_lower", "fixed_upper")}
     regime_short = False
     profiles = {}
-    fixed = fixed_by_period(values if long is None else long, sd, ctx.learn_excluded, days[at].unique(), params, p15["periods"])
+    fixed = fixed_by_period(values if long is None else long, sd, ctx, days[at].unique(), params, p15["periods"])
     unsure = np.zeros(len(fidx), dtype=bool)        # not above the second line
     for D in days[at].unique():
         sel = np.asarray(days[at] == D)

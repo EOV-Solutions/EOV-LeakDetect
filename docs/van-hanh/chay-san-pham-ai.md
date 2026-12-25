@@ -105,7 +105,23 @@ Lệnh docker lấy biến môi trường của phiên lệnh trước rồi m�
 
 **Kiểm hai bên còn khớp không**, chạy sau mỗi lần app hoặc AI đổi gì đó: `python -m leakdetect_ai.runs.contract_check`. Chỉ đọc; có dòng `LỖI` thì mã thoát là 1.
 
-**Chạy lại trên schema `app`:** không chạy thẳng trên DB chính. Chạy trên một bản sao, rồi chép schema `ai` sang trong một giao dịch, `seq` nối tiếp số lớn nhất đang có.
+**Thêm một nơi (công ty) mới hoặc một DMA mới.** Phương pháp và tham số dùng chung, không sửa theo từng nơi:
+1. Đưa số đo và sơ đồ DMA về đúng các bản xem của app: khung 15 phút, m³/h, mét nước, thiếu thì để trống.
+2. Nếu có đồng hồ cấp nước theo lịch, hoặc áp lực chỉ để hiển thị, khai báo trong `config/sites.yaml`. Không có thì không cần khai báo.
+3. Chạy `python -m leakdetect_ai.runs.dma_quality <company_id>`. Chỉ đọc. Lệnh kiểm từng DMA: đủ số ít nhất 85% số đêm, giờ âm không quá 1%, mức đêm không thay đổi quá 60%. Kết quả để người cài đặt xem, không chặn sự kiện khi chạy thật.
+
+Đổi khai báo của nơi đang chạy thì phải tăng `METHOD_VERSION`; nếu không, bản đã lưu trong `ai.method` vẫn được dùng và log có cảnh báo.
+
+**Ngày sửa chữa** (nhật ký vận hành loại `repair`, hoặc `repaired_at` của cảnh báo) và 1 ngày sau không được dùng để học mức bình thường, kể cả khi AI không có sự kiện nào.
+
+**Đổi phương pháp rồi đưa kết quả mới lên DB chính.** Không chạy lại thẳng trên DB chính, và chỉ chạy lại từ ngày kết quả thật sự đổi:
+1. Tạo bản sao DB. Đưa schema `ai` của bản sao về trạng thái ngay trước ngày đó.
+2. Trên bản sao: `replay --from … --to …` (khoảng 0,7 giây một mốc). Chỉ đổi ngưỡng cố định hoặc dòng theo giờ, theo ngày thì không cần chạy lại, dùng `python -m leakdetect_ai.runs.refresh_lines` (vài giây).
+3. `admin maintenance on`, sao lưu schema `ai` của DB chính, chạy các file mới trong `db/migrations/` bằng tài khoản chủ DB.
+4. `python -m leakdetect_ai.runs.publish_stage --stage <bản sao> --live leakdetect --from "<ngày>"` để kiểm, thêm `--yes` để ghi. Ghi trong một giao dịch, dưới 1 giây; các lần chạy trước ngày đó giữ nguyên số, phần mới lấy `seq` tiếp theo. Lệnh từ chối nếu số đo, sơ đồ hoặc phần kết quả cũ của hai DB khác nhau.
+5. Dựng lại dịch vụ `ai` bằng code mới, `maintenance off`, chạy `contract_check`.
+
+**Lùi mốc để app tự gọi lại từng khung:** như trên, nhưng bản sao dừng ngay trước `<ngày>` (bỏ bước 2) và thêm `--rewind` ở bước 4. `seq` vẫn đi tiếp.
 
 **Xoá kết quả để chạy lại:** `python -m leakdetect_ai.admin reset-ai-dev --yes`. Lệnh này xoá mọi dòng của schema `ai`, chỉ chạy khi `AI_APP_SCHEMA=app_dev`.
 

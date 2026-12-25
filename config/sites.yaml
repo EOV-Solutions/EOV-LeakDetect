@@ -1,0 +1,12 @@
+# What differs between sites, by company_id: facts about the network, never thresholds. A company not listed here runs on the
+# common method as is. Changing an entry of a running site changes its results: raise METHOD_VERSION with it.
+ce7b4808-94b8-4d04-80ba-d88a01f82c87:
+  name: Hà Nội (Hawacom)
+  meters:
+    "81087":                          # 34-DMA1 (BD75)
+      supply_schedule:                # flow steps with the supply hours: exact slot, all days, these periods
+        - ["22:15", "06:15", NIGHT]
+        - ["06:15", "10:15", MORNING_PEAK]
+        - ["10:15", "16:15", DAY]
+        - ["16:15", "22:15", EVENING_PEAK]
+      pressure_display_only: true     # ~2 m: shown with its band, never used for events, urgent or faults

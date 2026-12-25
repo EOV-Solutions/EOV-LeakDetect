@@ -67,7 +67,7 @@ def test_leak_opens_freezes_normal_suggests_close_and_ends():
     with connect() as con:   # one step per period of the day: opening and closing the leak never change it halfway through a day
         split = con.execute("SELECT meter_code, quantity, (ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::date FROM ai.series"
                             " WHERE company_id = %s AND grain = '15m' AND fixed_upper IS NOT NULL GROUP BY 1, 2, 3"
-                            " HAVING count(DISTINCT fixed_upper) > 5", (c.id,)).fetchall()
+                            " HAVING count(DISTINCT fixed_upper) > 6", (c.id,)).fetchall()
     assert split == []
 
     mark, viol, acts = fake_be_state(c.id)

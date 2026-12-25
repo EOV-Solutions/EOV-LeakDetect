@@ -6,7 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-os.environ["AI_DB_NAME"] = "leakdetect_test"
+TEST_DB = os.environ.get("AI_TEST_DB", "leakdetect_test")      # another name per process to run files side by side
+os.environ["AI_DB_NAME"] = TEST_DB
 os.environ["AI_APP_SCHEMA"] = "app_dev"
 os.environ["BE_RUN_FINISHED_URL"] = ""
 os.environ["AI_API_KEY"] = "test-key"
@@ -21,10 +22,10 @@ DAY0 = pd.Timestamp("2026-03-02")    # a Monday
 
 @pytest.fixture(scope="session", autouse=True)
 def test_db():
-    admin.create_db("leakdetect_test")
+    admin.create_db(TEST_DB)
     yield
     if not os.environ.get("KEEP_TEST_DB"):
-        admin.drop_db("leakdetect_test")
+        admin.drop_db(TEST_DB)
 
 
 def profile(ts: pd.DatetimeIndex) -> np.ndarray:

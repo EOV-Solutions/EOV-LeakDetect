@@ -157,6 +157,10 @@ BE chỉ cần gọi `DETECT`. Hai loại còn lại cũng ghi vào `ai.run`, nh
 
 BE dùng nó và `ai.run` để hiện dòng "Phân tích tới hh:mm", và để báo đội phát triển khi AI chậm quá 1 giờ.
 
+### 2.6 Giờ cao điểm
+
+`GET /ai/v1/peaks?company_id=…&meter_code=…&from=…&to=…` (hoặc `dma_id` thay `meter_code`), tối đa 31 ngày, khoá `X-API-KEY`. Trả các khoảng cao điểm để tô nền biểu đồ, không liên quan tới sự kiện. Cấu trúc và mã: `TRA-LOI-3-DE-NGHI-24-12.md` mục 3.
+
 ---
 
 ## 3. AI đọc gì: 4 bản xem trong schema `app`
@@ -319,7 +323,7 @@ AI **chỉ ghi phiên bản mới khi sự kiện có thay đổi**, không ghi 
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `meter_code` hoặc `dma_id`   | Mỗi dòng có đúng một trong hai. Chuỗi theo DMA (lưu lượng ròng) chỉ có ở DMA có nhiều hơn một đồng hồ                          |
 | `quantity`                   | `flow` (lưu lượng, mặc định) hoặc `pressure` (áp lực)                                                                          |
-| `grain`, `ts`                | `grain` là `15m` hoặc `night`. `ts` là đầu khung, hoặc ngày D của đêm D                                                        |
+| `grain`, `ts`                | `15m`, `night`, `1h` (trung bình giờ) hoặc `1d` (trung bình ngày). `ts` là đầu khung, hoặc ngày D của đêm D. Luôn lọc theo `grain`; `1h`, `1d` chỉ để vẽ |
 | `value`                      | Số đo (15 phút), hoặc lưu lượng đêm                                                                                            |
 | `normal`, `lower`, `upper`   | Mức bình thường và dải bình thường                                                                                             |
 | `ref_normal`                 | Mức nền trước cảnh báo, chỉ có sau khi đóng "Không phát hiện rò" mà AI vẫn thấy nghi rò (mục 6.5). Trống ở các trường hợp khác |

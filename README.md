@@ -29,15 +29,18 @@ Phần AI của EOV LeakDetect, triển khai Hà Nội (Hawacom, dữ liệu eKM
 │   │   ├── run_pipeline.py     tính, ghi ai.* và seq trong một giao dịch
 │   │   ├── run_coordinator.py  nhận lời báo: không chạy chồng, gộp, gửi lại an toàn
 │   │   ├── replay.py           chạy lại quá khứ, mỗi 15 phút một lời báo
+│   │   ├── refresh_lines.py    tính lại ngưỡng cố định và dòng theo giờ, ngày; không chạy lại
+│   │   ├── publish_stage.py    chép kết quả từ bản sao lên DB chính
 │   │   ├── contract_check.py   kiểm app và ai còn khớp nhau không
+│   │   ├── dma_quality.py      số liệu của từng DMA có đủ tốt để xét rò không
 │   │   ├── daily_forecast.py   dự báo hằng đêm bằng Chronos-2, TimesFM (GPU)
 │   │   └── compare_normal_lines.py  so đường bình thường của mô hình với cách đang dùng
-│   ├── service/        service_api.py (notify, health), be_client.py (báo BE đã chạy xong)
+│   ├── service/        service_api.py (notify, health, peaks), be_client.py (báo BE đã chạy xong)
 │   ├── ingest/         lấy số đo eKMap, nạp vào app_dev
 │   ├── dev/            chỉ khi phát triển: BE giả, live_feed, so dải với bản phân tích
 │   └── settings.py, db.py, vn_time.py, admin.py
 ├── analysis/           các bước phân tích, ghi kết quả ra reports/
-├── config/             danh sách đồng hồ, sự kiện đã biết (dev)
+├── config/             sites.yaml (khai báo riêng từng nơi), danh sách đồng hồ, sự kiện đã biết (dev)
 ├── db/                 init (tài khoản), migrations (schema ai), dev_stub (app_dev giả bản xem của app)
 ├── docs/               app/ (gửi đội app), van-hanh/, phan-tich/
 └── tests/              pytest trên DB tạm
