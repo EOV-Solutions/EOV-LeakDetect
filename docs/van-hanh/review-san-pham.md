@@ -1,5 +1,7 @@
 # Rà soát phần AI cho mục tiêu "app thấy được phần bất thường" (21/12/2026)
 
+> **Bản rà soát ngày 21/12, trước rules8.** Tình trạng hiện tại: [README](../../README.md).
+
 Mục tiêu: với mỗi đồng hồ (lưu lượng, áp lực) và mỗi DMA (vào − ra), app vẽ được số đo, đường bình thường và dải, ngưỡng cố định, chấm đỏ. Trước hết là 34-DMA1, rồi đến Ô 44. Chạy lại quá khứ (26/11–16/12) và chạy thật theo hợp đồng 1.1.
 
 Xếp theo mức độ: **Cao** = sai số liệu hoặc sai hợp đồng. **Vừa** = app dùng khó hoặc tốn tài nguyên. **Thấp** = nên làm gọn.

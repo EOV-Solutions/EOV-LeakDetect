@@ -1,20 +1,21 @@
 # Chạy phần AI theo hợp đồng (bản thử Hà Nội)
 
-Ngày: 22/12/2026. Theo hợp đồng AI – App bản 1.1 ([hợp đồng](../app/hop-dong-ai-app-v1.md)).
+Ngày: 22/12/2026, cập nhật 25/12/2026. Theo hợp đồng AI – App bản 1.1 ([hợp đồng](../app/hop-dong-ai-app-v1.md)).
 
 ## 1. Đã có gì
 
 | Phần | Trạng thái |
 |---|---|
+| `GET /ai/v1/peaks` | Có. Khung giờ cao điểm để app tô nền biểu đồ (`detection/peaks.py`) |
 | `POST /ai/v1/notify`, `GET /ai/v1/health` | Có. Trả `202`, gửi lại an toàn, gộp lời báo, `503` khi bảo trì |
 | `ai.run`, `seq` | `seq` cấp lúc lần chạy xong, cùng giao dịch với kết quả. Lần chạy `FAILED` không để lại sự kiện |
-| `ai.series` | Mọi đồng hồ (lưu lượng, áp lực) và DMA có nhiều đồng hồ (lưu lượng ròng). Khung 15 phút và đêm |
+| `ai.series` | Mọi đồng hồ (lưu lượng, áp lực) và DMA có nhiều đồng hồ (lưu lượng ròng). Khung 15 phút, giờ (`1h`), ngày (`1d`) và đêm (`night`). Đọc phải lọc theo `grain` |
 | Ba đường trên biểu đồ | `value`; `normal`, `lower`, `upper` (học từ dữ liệu); `fixed_lower`, `fixed_upper` (ngưỡng cố định, chỉ để so) |
 | `ai.normal_profile` | Dải của ngày theo từng khung 15 phút, loại ngày, giai đoạn trong ngày |
 | `ai.period_summary` | Mỗi khung giờ của mỗi ngày một dòng: bình thường, khoảng bình thường, thực tế, đánh giá. Lưu lượng và áp lực, chỉ để hiển thị (`detection/period_summary.py`) |
 | `ai.method` | Phương pháp và mọi tham số (`method_spec.py`) |
 | `ai.dma_status` | `OK` hoặc `INSUFFICIENT` kèm lý do |
-| Sự kiện (`ai.event_version`) | Luật chốt từ bước 3.1–3.4, bản `hn-2026.12.22-rules7`. Xem mục 2b |
+| Sự kiện (`ai.event_version`) | Luật chốt từ bước 3.1–3.4, bản đang chạy `hn-2026.12.24-rules8` (từ 24/12). Xem mục 2b |
 | BE giả | Nhận tin "đã chạy xong", đọc `ai.*` theo `seq`, ghi việc BE thật sẽ làm |
 
 ## 2. Dải bình thường (bước 2.2)
@@ -24,7 +25,7 @@ Ngày: 22/12/2026. Theo hợp đồng AI – App bản 1.1 ([hợp đồng](../a
 - **BD75 (81087, 34-DMA1)** cấp nước theo lịch: dùng đúng khung giờ, mọi ngày. Áp lực BD75 chỉ hiển thị, không dùng để báo.
 - **Đêm:** trung vị số đo 01:00–04:45. Hợp lệ khi có ít nhất 14 trên 16 khung và không có khung nào bị loại (nhật ký vận hành, lỗi số). Mức bình thường: trung vị tối đa 28 đêm hợp lệ trước đó (ít nhất 7), z = 3.
 - **Ngày học được** khi có ít nhất 48 khung và ít nhất 90% số khung không bị loại. Nhờ vậy những ngày số thưa trước 26/11 không được học.
-- **Ngưỡng cố định:** mỗi khung giờ một mức = trung vị ± 2 × độ phân tán của khung đó, lấy từ 28 ngày trước ngày 1 của tháng, giữ cả tháng. Chỉ để so; chấm đỏ (`is_anomaly`) chỉ theo dải học được.
+- **Ngưỡng cố định của lưu lượng:** riêng cho từng DMA và đồng hồ, cả khung giờ lẫn mức. Mức = phân vị 1% và 99% của từng khung, mức dưới hạ thêm 10%. Chi tiết: [nguong-rieng-tung-dma.md](../phan-tich/nguong-rieng-tung-dma.md). **Của áp lực:** khung giờ chung, trung vị ± 2 × độ phân tán. Cả hai lấy từ 28 ngày trước ngày 1 của tháng, giữ cả tháng. Chỉ để so; chấm đỏ (`is_anomaly`) chỉ theo dải học được.
 - **Giai đoạn trong ngày** (`ai.normal_profile.period`): Kim Nỗ 01–05 NIGHT, 05–09 MORNING_PEAK, 09–17 DAY, 17–22 EVENING_PEAK, 22–01 LATE. BD75 theo lịch cấp: 22:15–06:15 NIGHT, 06:15–10:15 MORNING_PEAK, 10:15–16:15 DAY, 16:15–22:15 EVENING_PEAK.
 - **Tổng hợp theo khung giờ** (`ai.period_summary`): mức bình thường là trung bình đường 15 phút của khung. Khoảng = ± 3 (áp lực 2,1) × độ dao động của trung bình khung (tính từ các ngày đã học, bỏ từng ngày ra để đoán nó), tối thiểu 3%. Thiếu hơn 25% số đo thì không đánh giá.
 - **Tính lại trọn ngày:** mỗi lần chạy xét lại từ 00:00 của ngày cách 3 ngày trước, nên một ngày luôn chỉ có một mức.
@@ -103,6 +104,8 @@ PYTHONPATH=src python3 -m leakdetect_ai.dev.live_feed         # lấy eKMap 5 ph
 
 Lệnh docker lấy biến môi trường của phiên lệnh trước rồi mới tới `.env`. Nếu phiên đã nạp `.env` cũ thì mở phiên mới trước khi chạy, và xem lại bằng `docker exec leakdetect_ai_service printenv AI_APP_SCHEMA`.
 
+**Nơi đặt cơ sở dữ liệu:** biến `AI_PG_DIR` trong `.env`. Máy này dùng `/var/lib/leakdetect_ai_pg` (SSD). **Đừng xoá dòng này:** để trống thì Docker dùng volume cũ `leakdetect-ai_pgdata`, dữ liệu dừng ở 10:53 ngày 25/12. Kiểm: `docker inspect leakdetect_ai_db --format '{{range .Mounts}}{{.Source}} {{end}}'`.
+
 **Kiểm hai bên còn khớp không**, chạy sau mỗi lần app hoặc AI đổi gì đó: `python -m leakdetect_ai.runs.contract_check`. Chỉ đọc; có dòng `LỖI` thì mã thoát là 1.
 
 **Thêm một nơi (công ty) mới hoặc một DMA mới.** Phương pháp và tham số dùng chung, không sửa theo từng nơi:
@@ -134,6 +137,14 @@ Lệnh docker lấy biến môi trường của phiên lệnh trước rồi m�
 ## 5. Kiểm thử
 
 `PYTHONPATH=src:tests python3 -m pytest -q tests` chạy trên DB tạm `leakdetect_test`, không đụng dữ liệu thật.
+
+**Nên dùng cách này**, cả 72 test hết khoảng 1 phút 40 giây (25/12):
+
+```bash
+PYTHON=/home/chinh303/anaconda3/bin/python3 tests/run_in_ram.sh
+```
+
+Script dựng một Postgres tạm trong RAM rồi tự xoá, không đụng cơ sở dữ liệu đang chạy. Đừng chạy `pytest` thẳng vào cơ sở dữ liệu chung vì sẽ làm chậm dịch vụ.
 
 ## 6. Kết quả chạy lại 26/11 – 16/12 trên `app_dev` (21/12: dải và chấm đỏ)
 

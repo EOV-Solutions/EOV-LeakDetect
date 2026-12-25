@@ -12,6 +12,13 @@ Phần AI của EOV LeakDetect, triển khai Hà Nội (Hawacom, dữ liệu eKM
 | Mô hình Chronos-2: chạy song song, cách bật | [docs/van-hanh/duong-binh-thuong-bang-mo-hinh.md](docs/van-hanh/duong-binh-thuong-bang-mo-hinh.md) |
 | Vì sao chọn dải và luật này | [docs/phan-tich/](docs/phan-tich/) (bước 1 đến 3.4) |
 
+## Tình trạng và việc tiếp theo (25/12/2026)
+
+- Đang chạy bản `hn-2026.12.24-rules8`. Nguồn số đo dừng lúc 00:56 ngày 17/12, nên `health` báo `DEGRADED`; dịch vụ không hỏng.
+- **Việc kế tiếp, chờ duyệt quy tắc:** mỗi đồng hồ một mức nghi rò mỗi ngày. Vàng: lưu lượng đêm cao hơn mức thường. Đỏ: có dấu hiệu ít nhất 5 trong 7 đêm. Giữ màu tới khi hết dấu hiệu 3 đêm liền. Xám: chưa đủ số. Cùng một quy tắc cho mọi nơi.
+- Phần này **chưa có trong code**. Bản thử và số liệu nằm ở repo nghiên cứu: `notes/khao-sat-ba-mau-25-12.md`, `experiments/pipeline3/ba_mau_chot_2512.py`.
+- Khi làm: thêm bảng mới bằng migration mới, không đổi bảng đang có; loại ngày lỗi số đo và ngày có thao tác vận hành; báo đội app trước vì hợp đồng §6.7 ghi AI không đặt mức ưu tiên.
+
 ## Cấu trúc
 
 ```
@@ -68,10 +75,10 @@ python3 -m leakdetect_ai.admin dev-stub-extras
 python3 -m leakdetect_ai.runs.replay --reset
 ```
 
-Kiểm thử (cần Postgres ở trên; tự tạo rồi xoá DB `leakdetect_test`):
+Kiểm thử (dựng một Postgres tạm trong RAM rồi tự xoá, cần Docker và `.env`):
 
 ```bash
-PYTHONPATH=src:tests python3 -m pytest -q tests
+tests/run_in_ram.sh
 ```
 
 `test_bands_vs_analysis.py` so với bảng trong `reports/`, nên tự bỏ qua khi chưa có thư mục đó.

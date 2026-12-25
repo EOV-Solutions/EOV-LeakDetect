@@ -1,5 +1,7 @@
 # Bàn giao 21/12 và kế hoạch 22/12: nối với đội app (pha đầu)
 
+> **Tài liệu cũ, chỉ để tra lại.** Tình trạng hiện tại: [README](../../README.md) và [chay-san-pham-ai.md](chay-san-pham-ai.md).
+
 ## 1. Hôm nay đã xong
 
 **Mục tiêu bước 1:** app vẽ được phần bất thường trên số liệu Hà Nội. Bước này đã xong và đã kiểm.

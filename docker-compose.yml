@@ -16,7 +16,7 @@ services:
     command: ["postgres", "-c", "timezone=Asia/Ho_Chi_Minh"]
     ports: ["0.0.0.0:${AI_DB_PORT}:5432"]
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - ${AI_PG_DIR:-pgdata}:/var/lib/postgresql/data   # AI_PG_DIR = a folder on a fast disk; empty = Docker volume
       - ./db/init:/docker-entrypoint-initdb.d:ro
       - ./db/migrations:/migrations:ro
     healthcheck:

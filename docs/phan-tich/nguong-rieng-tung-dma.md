@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ngày | 24/12/2026 |
-| Trạng thái | Đã code (`hn-2026.12.24-rules8`), 62/62 test đạt, chưa đưa lên bản đang chạy. Bản đang chạy là `hn-2026.12.22-rules7` |
+| Trạng thái | Đang chạy từ 24/12/2026 (`hn-2026.12.24-rules8`). Chờ lead xác nhận cách tính |
 | Script | `analysis/nguong_rieng_dma.py` |
 | Ảnh, số | `reports/nguong-rieng/` |
 
@@ -62,4 +62,4 @@ So code cũ và mới trên cùng số đo: chỉ `fixed_lower`, `fixed_upper` c
 
 ## 6. Đưa lên chạy
 
-Thử trên bản sao DB, rồi chạy lại cùng lần tính bù 44.1 và 44.4 (70401 đã có lưu lượng tới 17/12). Báo app trước khi quay mốc.
+Đã đưa lên ngày 24/12, cùng lần tính bù 44.1 và 44.4. App gọi lại đủ 580 khung từ 23:45 ngày 10/12, không khung nào lỗi.
